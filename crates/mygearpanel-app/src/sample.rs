@@ -48,6 +48,10 @@ pub enum SampleState {
     Headset,
     /// The same headset, switched off.
     HeadsetOff,
+    /// A headset that currently reports only connection state and battery.
+    HeadsetBattery,
+    /// The same battery-only headset, switched off.
+    HeadsetBatteryOff,
     /// A keyboard that keeps its settings itself.
     Keyboard,
     /// The same keyboard, controlled by MyGearPanel, with W, A, S and D
@@ -76,7 +80,7 @@ pub enum SampleState {
 
 impl SampleState {
     /// Every state, in the order of the documentation.
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 20] = [
         Self::Connected,
         Self::LowBattery,
         Self::Charging,
@@ -84,6 +88,8 @@ impl SampleState {
         Self::Several,
         Self::Headset,
         Self::HeadsetOff,
+        Self::HeadsetBattery,
+        Self::HeadsetBatteryOff,
         Self::Keyboard,
         Self::KeyboardControlled,
         Self::KeyboardUsual,
@@ -108,6 +114,8 @@ impl SampleState {
             Self::Several => "several",
             Self::Headset => "headset",
             Self::HeadsetOff => "headset-off",
+            Self::HeadsetBattery => "headset-battery",
+            Self::HeadsetBatteryOff => "headset-battery-off",
             Self::Keyboard => "keyboard",
             Self::KeyboardControlled => "keyboard-controlled",
             Self::KeyboardUsual => "keyboard-usual",
@@ -199,6 +207,10 @@ pub fn devices_in(state: SampleState) -> Vec<DeviceView> {
             headset.connection = None;
             return vec![headset];
         }
+        SampleState::HeadsetBattery => {
+            return vec![headset_battery_only(Some(Connection::Wireless))];
+        }
+        SampleState::HeadsetBatteryOff => return vec![headset_battery_only(None)],
         SampleState::Keyboard
         | SampleState::KeyboardControlled
         | SampleState::KeyboardUsual
@@ -520,6 +532,37 @@ fn headset_with_settings() -> DeviceView {
         .collect();
     view.supported = view.settings.iter().map(Setting::kind).collect();
     view
+}
+
+/// A wireless headset that currently reports only connection state and battery.
+fn headset_battery_only(connection: Option<Connection>) -> DeviceView {
+    DeviceView {
+        key: DeviceKey::new(0x1038, 0x22A1),
+        info: DeviceInfo {
+            vendor_id: 0x1038,
+            product_id: 0x22A1,
+            name: "Arctis Nova 7 Wireless".to_owned(),
+            kind: DeviceKind::Headset,
+        },
+        connection,
+        last_connection: Connection::Wireless,
+        keeps_settings: false,
+        restarts: false,
+        layout: None,
+        can_be_controlled: false,
+        capabilities: Capabilities {
+            dpi: None,
+            polling_rates: Vec::new(),
+            lift_off: false,
+            dpi_xy: false,
+            battery: true,
+            oled: None,
+            lighting: None,
+        },
+        supported: Vec::new(),
+        settings: Vec::new(),
+        battery: connection.and_then(|_| Battery::new(48, false).ok()),
+    }
 }
 
 /// A connected device of another kind: it has no settings, and no battery

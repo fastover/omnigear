@@ -38,6 +38,8 @@ $pages = [ordered]@{
     'headset-battery' = @('--sample-devices', 'headset', '--tab', '3')
     'headset-device' = @('--sample-devices', 'headset', '--tab', '4')
     'headset-off' = @('--sample-devices', 'headset-off')
+    'headset-battery-only' = @('--sample-devices', 'headset-battery')
+    'headset-battery-only-off' = @('--sample-devices', 'headset-battery-off')
     settings = @('--settings')
     gallery = @('--gallery')
 }

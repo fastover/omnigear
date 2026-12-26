@@ -641,6 +641,24 @@ fn headset_states(language: Language) -> Vec<(&'static str, Model)> {
         ("headset-off-controls", tab(SampleState::HeadsetOff, 2)),
         ("headset-off-battery", tab(SampleState::HeadsetOff, 3)),
         ("headset-off-device", tab(SampleState::HeadsetOff, 4)),
+        (
+            "headset-battery-only",
+            model(
+                Page::Main,
+                language,
+                [Msg::DevicesChanged(devices_in(SampleState::HeadsetBattery))],
+            ),
+        ),
+        (
+            "headset-battery-only-off",
+            model(
+                Page::Main,
+                language,
+                [Msg::DevicesChanged(devices_in(
+                    SampleState::HeadsetBatteryOff,
+                ))],
+            ),
+        ),
     ]
 }
 

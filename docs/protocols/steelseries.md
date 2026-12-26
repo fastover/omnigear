@@ -419,6 +419,12 @@ Each 6-byte band record:
 
 Source: [S4] (**single source**)
 
+### Battery life (Arctis Nova 7)
+
+Not part of the protocol: a full battery of the Arctis Nova 7 Wireless lasts
+up to 38 hours over 2.4 GHz wireless [S8]. The Battery tab estimates with it
+until enough was measured there.
+
 ### Decisions (Arctis Nova 7)
 
 - Only USB traffic from our own device, the device's answers, and public
@@ -429,8 +435,8 @@ Source: [S4] (**single source**)
   deciding which settings rely on onboard memory versus resending on
   reconnect.
 - Because `MI_05` (`ep=0x86`) pushes battery, charging, connection, mic mute and
-  ChatMix updates without polling, a future driver does not need background
-  polling (matching CONTRIBUTING.md "Stay light").
+  ChatMix updates without polling, the driver does not poll in the background
+  (matching CONTRIBUTING.md "Stay light").
 
 ### Open questions (Arctis Nova 7)
 
@@ -510,3 +516,6 @@ from it.
 - [S7] Windows Central, review of the SteelSeries Apex Pro,
   <https://www.windowscentral.com/steelseries-apex-pro-review> (photos seen
   2026-12-26; screen, roller and media key).
+- [S8] SteelSeries, Arctis Nova 7 Wireless product specifications,
+  <https://steelseries.com/gaming-headsets/arctis-nova-7> (38-hour battery life
+  over 2.4 GHz wireless).
