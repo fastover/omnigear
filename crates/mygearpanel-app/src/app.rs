@@ -1634,7 +1634,12 @@ fn has_running_app(model: &Model, view: &DeviceView) -> bool {
 /// application runs. It may work all the same, so "not connected" would be
 /// wrong.
 fn is_in_use(model: &Model, view: &DeviceView) -> bool {
-    view.keeps_settings && view.connection.is_none() && has_running_app(model, view)
+    view.keeps_settings
+        && view.connection.is_none()
+        && model
+            .running_vendor_apps
+            .iter()
+            .any(|app| app.leaves_device_alone() && app.vendor_id() == view.info.vendor_id)
 }
 
 fn device_detail(model: &Model, index: usize, device: &DeviceSummary) -> Option<String> {
@@ -2563,6 +2568,7 @@ mod tests {
                 battery: false,
                 oled: None,
                 lighting: None,
+                level_steps: Vec::new(),
             },
             supported: Vec::new(),
             settings: Vec::new(),
@@ -2691,6 +2697,7 @@ mod tests {
                 battery: true,
                 oled: None,
                 lighting: None,
+                level_steps: Vec::new(),
             },
             supported: vec![
                 mygearpanel_core::SettingKind::Dpi,
@@ -2790,6 +2797,7 @@ mod tests {
                     height: 40,
                 }),
                 lighting: None,
+                level_steps: Vec::new(),
             },
             supported: Vec::new(),
             settings: Vec::new(),
@@ -2872,6 +2880,7 @@ mod tests {
                     height: 40,
                 }),
                 lighting: None,
+                level_steps: Vec::new(),
             },
             supported: Vec::new(),
             settings: Vec::new(),
@@ -2989,6 +2998,39 @@ mod tests {
         assert!(unplugged.contains(&strings.connect_keyboard.to_owned()));
         assert!(running.contains(&strings.icue_running.to_owned()));
         assert!(!running.contains(&strings.connect_keyboard.to_owned()));
+    }
+
+    #[test]
+    fn view_of_switched_off_steelseries_headset_while_gg_runs_shows_not_connected() {
+        let headset =
+            crate::sample::devices_in(crate::sample::SampleState::HeadsetSimpleOff).remove(0);
+        let mut model = model_with(headset);
+        let strings = model.strings();
+
+        update(
+            &mut model,
+            Msg::VendorAppsRunning(vec![VendorApp::SteelSeriesGg]),
+        );
+        let running = texts(&model);
+
+        assert!(running.contains(&strings.not_connected.to_owned()));
+        assert!(!running.contains(&strings.in_use.to_owned()));
+    }
+
+    #[test]
+    fn view_of_switched_off_turtle_beach_headset_while_swarm_runs_shows_in_use() {
+        let headset = crate::sample::devices_in(crate::sample::SampleState::HeadsetOff).remove(0);
+        let mut model = model_with(headset);
+        let strings = model.strings();
+
+        update(
+            &mut model,
+            Msg::VendorAppsRunning(vec![VendorApp::TurtleBeachSwarm]),
+        );
+        let running = texts(&model);
+
+        assert!(running.contains(&strings.in_use.to_owned()));
+        assert!(!running.contains(&strings.not_connected.to_owned()));
     }
 
     #[test]
@@ -4100,6 +4142,7 @@ mod tests {
                     onboard: true,
                     brightness: mygearpanel_core::BrightnessControl::StaticColorOnly,
                 }),
+                level_steps: Vec::new(),
             },
             supported: vec![SettingKind::Brightness, SettingKind::Lighting],
             settings: Vec::new(),
@@ -4146,6 +4189,7 @@ mod tests {
                 battery: false,
                 oled: None,
                 lighting: None,
+                level_steps: Vec::new(),
             },
             supported: Vec::new(),
             settings: Vec::new(),

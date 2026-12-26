@@ -8,8 +8,9 @@ use std::path::PathBuf;
 use mygearpanel_core::{
     AutoShutOff, Band, Battery, Brightness, BrightnessControl, ButtonFunction, Capabilities,
     Connection, DeviceInfo, DeviceKind, Dpi, DpiRange, DpiSegment, Equalizer, Gain, GamePreset,
-    HeadsetSetting, HearingBoostMode, HubLight, Level, LiftOff, Lighting, LightingCapabilities,
-    MicPreset, OledSpec, PartId, PollingRate, RgbColor, Setting, SettingKind, WheelFunction,
+    HeadsetSetting, HeadsetSettingKind, HearingBoostMode, HubLight, Level, LiftOff, Lighting,
+    LightingCapabilities, MicPreset, OledSpec, PartId, PollingRate, RgbColor, Setting, SettingKind,
+    WheelFunction,
 };
 use mygearpanel_ui::widget::MapPick;
 
@@ -48,10 +49,10 @@ pub enum SampleState {
     Headset,
     /// The same headset, switched off.
     HeadsetOff,
-    /// A headset that currently reports only connection state and battery.
-    HeadsetBattery,
-    /// The same battery-only headset, switched off.
-    HeadsetBatteryOff,
+    /// A headset with microphone, auto shut-off and battery settings.
+    HeadsetSimple,
+    /// The same headset, switched off.
+    HeadsetSimpleOff,
     /// A keyboard that keeps its settings itself.
     Keyboard,
     /// The same keyboard, controlled by MyGearPanel, with W, A, S and D
@@ -88,8 +89,8 @@ impl SampleState {
         Self::Several,
         Self::Headset,
         Self::HeadsetOff,
-        Self::HeadsetBattery,
-        Self::HeadsetBatteryOff,
+        Self::HeadsetSimple,
+        Self::HeadsetSimpleOff,
         Self::Keyboard,
         Self::KeyboardControlled,
         Self::KeyboardUsual,
@@ -114,8 +115,8 @@ impl SampleState {
             Self::Several => "several",
             Self::Headset => "headset",
             Self::HeadsetOff => "headset-off",
-            Self::HeadsetBattery => "headset-battery",
-            Self::HeadsetBatteryOff => "headset-battery-off",
+            Self::HeadsetSimple => "headset-simple",
+            Self::HeadsetSimpleOff => "headset-simple-off",
             Self::Keyboard => "keyboard",
             Self::KeyboardControlled => "keyboard-controlled",
             Self::KeyboardUsual => "keyboard-usual",
@@ -173,6 +174,7 @@ pub fn sample_mouse() -> DeviceView {
             battery: true,
             oled: None,
             lighting: None,
+            level_steps: Vec::new(),
         },
         supported: vec![
             SettingKind::Dpi,
@@ -207,10 +209,10 @@ pub fn devices_in(state: SampleState) -> Vec<DeviceView> {
             headset.connection = None;
             return vec![headset];
         }
-        SampleState::HeadsetBattery => {
-            return vec![headset_battery_only(Some(Connection::Wireless))];
+        SampleState::HeadsetSimple => {
+            return vec![headset_simple(Some(Connection::Wireless))];
         }
-        SampleState::HeadsetBatteryOff => return vec![headset_battery_only(None)],
+        SampleState::HeadsetSimpleOff => return vec![headset_simple(None)],
         SampleState::Keyboard
         | SampleState::KeyboardControlled
         | SampleState::KeyboardUsual
@@ -534,8 +536,18 @@ fn headset_with_settings() -> DeviceView {
     view
 }
 
-/// A wireless headset that currently reports only connection state and battery.
-fn headset_battery_only(connection: Option<Connection>) -> DeviceView {
+/// A wireless headset with microphone, auto shut-off and battery settings.
+fn headset_simple(connection: Option<Connection>) -> DeviceView {
+    let settings = vec![
+        Setting::Headset(HeadsetSetting::MicSensitivity(
+            Level::new(57).unwrap_or(Level::ZERO),
+        )),
+        Setting::Headset(HeadsetSetting::MicMonitoring(
+            Level::new(67).unwrap_or(Level::ZERO),
+        )),
+        Setting::Headset(HeadsetSetting::AutoShutOff(AutoShutOff::Other(15))),
+    ];
+    let supported = settings.iter().map(Setting::kind).collect();
     DeviceView {
         key: DeviceKey::new(0x1038, 0x22A1),
         info: DeviceInfo {
@@ -546,7 +558,7 @@ fn headset_battery_only(connection: Option<Connection>) -> DeviceView {
         },
         connection,
         last_connection: Connection::Wireless,
-        keeps_settings: false,
+        keeps_settings: true,
         restarts: false,
         layout: None,
         can_be_controlled: false,
@@ -558,9 +570,17 @@ fn headset_battery_only(connection: Option<Connection>) -> DeviceView {
             battery: true,
             oled: None,
             lighting: None,
+            level_steps: vec![
+                (HeadsetSettingKind::MicSensitivity, 7),
+                (HeadsetSettingKind::MicMonitoring, 3),
+            ],
         },
-        supported: Vec::new(),
-        settings: Vec::new(),
+        supported,
+        settings: if connection.is_some() {
+            settings
+        } else {
+            Vec::new()
+        },
         battery: connection.and_then(|_| Battery::new(48, false).ok()),
     }
 }
@@ -596,6 +616,7 @@ fn other_device(
             battery,
             oled: None,
             lighting: None,
+            level_steps: Vec::new(),
         },
         supported: Vec::new(),
         settings: Vec::new(),

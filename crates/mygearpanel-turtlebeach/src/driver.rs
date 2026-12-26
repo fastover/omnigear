@@ -300,6 +300,7 @@ impl<T: Transport> Device for TurtleBeachHeadset<T> {
             battery: true,
             oled: None,
             lighting: None,
+            level_steps: Vec::new(),
         })
     }
 

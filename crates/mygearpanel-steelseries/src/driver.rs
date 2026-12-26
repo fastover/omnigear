@@ -7,22 +7,33 @@ use std::time::{Duration, Instant};
 
 use mygearpanel_core::{
     Battery, Brightness, Capabilities, Connection, Device, DeviceEvent, DeviceInfo, Error,
-    KeyboardLayout, Lighting, Result, Setting, SettingKind, Transport, WaitHandle,
+    HeadsetSetting, HeadsetSettingKind, KeyboardLayout, Lighting, Result, Setting, SettingKind,
+    Transport, WaitHandle,
 };
 
 use crate::models::{KeyIdRange, Model};
 use crate::protocol::{
-    HEADSET_REPORT_LEN, HeadsetNotification, HeadsetStatus, OLED_PIXELS_LEN,
-    decode_headset_notification, decode_headset_status, encode_direct_lighting,
-    encode_headset_status_request, encode_oled_frame, encode_onboard_lighting,
+    HEADSET_REPORT_LEN, HeadsetAudioSettings, HeadsetNotification, HeadsetPowerSettings,
+    HeadsetStatus, OLED_PIXELS_LEN, decode_headset_audio, decode_headset_notification,
+    decode_headset_power, decode_headset_status, encode_direct_lighting, encode_headset_audio_read,
+    encode_headset_auto_shut_off, encode_headset_mic_volume, encode_headset_power_read,
+    encode_headset_save, encode_headset_sidetone, encode_headset_status_request, encode_oled_frame,
+    encode_onboard_lighting, is_headset_audio_reply, is_headset_power_reply,
     is_headset_status_reply,
 };
 
-/// How long to wait for a `0xB0` status reply from the Arctis Nova 7 transmitter.
+/// How long to wait for a `0xB0`, `0x20`, or `0xA0` reply from the Arctis Nova 7 transmitter.
 const HEADSET_STATUS_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Maximum diagnostic note lines kept between [`Device::take_notes`] calls.
 const MAX_NOTES: usize = 32;
+
+/// Settings supported by [`SteelSeriesHeadset`].
+const HEADSET_SETTINGS: &[SettingKind] = &[
+    SettingKind::Headset(HeadsetSettingKind::MicSensitivity),
+    SettingKind::Headset(HeadsetSettingKind::MicMonitoring),
+    SettingKind::Headset(HeadsetSettingKind::AutoShutOff),
+];
 
 /// A connected SteelSeries Apex keyboard.
 #[derive(Debug)]
@@ -69,6 +80,7 @@ impl<T: Transport> SteelSeriesKeyboard<T> {
                 battery: model.battery,
                 oled: model.oled,
                 lighting: model.lighting,
+                level_steps: Vec::new(),
             },
             supported,
             lighting_key_ranges: model.lighting_key_ranges,
@@ -194,8 +206,9 @@ impl<T: Transport> Device for SteelSeriesKeyboard<T> {
 
 /// A SteelSeries Arctis Nova 7 wireless headset behind its USB transmitter.
 ///
-/// Only reads status (`0xB0`) and listens for connection, battery, and
-/// charging notifications on `MI_05`. No settings are written.
+/// Reads and applies onboard settings over `MI_03` (`0x20`, `0xA0`, `0x37`,
+/// `0x39`, `0xA3`, `0x09`) and listens passively for connection, battery, and
+/// charging notifications on `MI_05`.
 #[derive(Debug)]
 pub struct SteelSeriesHeadset<T: Transport> {
     transport: T,
@@ -264,11 +277,15 @@ impl<T: Transport> SteelSeriesHeadset<T> {
         }
     }
 
-    /// Sends `0xB0` and waits for its reply until [`HEADSET_STATUS_TIMEOUT`]
-    /// elapses, preserving any status notifications that arrive ahead of it.
-    fn query_status(&mut self) -> Result<HeadsetStatus> {
-        let request = encode_headset_status_request();
-        self.transport.write(&request)?;
+    /// Sends `request` and waits for the matching reply until
+    /// [`HEADSET_STATUS_TIMEOUT`] elapses, preserving any status notifications
+    /// that arrive ahead of it.
+    fn query_reply(
+        &mut self,
+        request: &[u8; HEADSET_REPORT_LEN],
+        is_reply: impl Fn(&[u8]) -> bool,
+    ) -> Result<([u8; HEADSET_REPORT_LEN], usize)> {
+        self.transport.write(request)?;
         let deadline = Instant::now() + HEADSET_STATUS_TIMEOUT;
         let mut buf = [0_u8; HEADSET_REPORT_LEN];
         loop {
@@ -278,8 +295,8 @@ impl<T: Transport> SteelSeriesHeadset<T> {
             }
             let len = self.transport.read(&mut buf, remaining)?;
             let report = &buf[..len];
-            if is_headset_status_reply(report) {
-                return decode_headset_status(report);
+            if is_reply(report) {
+                return Ok((buf, len));
             }
             if let Some(notification) = decode_headset_notification(report) {
                 self.record_note(report);
@@ -288,6 +305,27 @@ impl<T: Transport> SteelSeriesHeadset<T> {
                 }
             }
         }
+    }
+
+    /// Sends `0xB0` and decodes the headset connection and battery reply.
+    fn query_status(&mut self) -> Result<HeadsetStatus> {
+        let request = encode_headset_status_request();
+        let (buf, len) = self.query_reply(&request, is_headset_status_reply)?;
+        decode_headset_status(&buf[..len])
+    }
+
+    /// Sends `0x20` and decodes the current microphone settings.
+    fn query_audio(&mut self) -> Result<HeadsetAudioSettings> {
+        let request = encode_headset_audio_read();
+        let (buf, len) = self.query_reply(&request, is_headset_audio_reply)?;
+        decode_headset_audio(&buf[..len])
+    }
+
+    /// Sends `0xA0` and decodes the current power settings.
+    fn query_power(&mut self) -> Result<HeadsetPowerSettings> {
+        let request = encode_headset_power_read();
+        let (buf, len) = self.query_reply(&request, is_headset_power_reply)?;
+        decode_headset_power(&buf[..len])
     }
 
     /// Updates internal state from a decoded `MI_05` notification and returns
@@ -360,11 +398,32 @@ impl<T: Transport> Device for SteelSeriesHeadset<T> {
     }
 
     fn supported_settings(&self) -> &[SettingKind] {
-        &[]
+        HEADSET_SETTINGS
+    }
+
+    fn keeps_settings(&self) -> bool {
+        true
     }
 
     fn apply(&mut self, setting: Setting) -> Result<()> {
-        Err(Error::UnsupportedSetting(setting.kind()))
+        let report = match setting {
+            Setting::Headset(HeadsetSetting::MicSensitivity(level)) => {
+                encode_headset_mic_volume(level)
+            }
+            Setting::Headset(HeadsetSetting::MicMonitoring(level)) => {
+                encode_headset_sidetone(level)
+            }
+            Setting::Headset(HeadsetSetting::AutoShutOff(after)) => {
+                encode_headset_auto_shut_off(after)
+            }
+            _ => return Err(Error::UnsupportedSetting(setting.kind())),
+        };
+        if self.waiting || !self.connected {
+            return Err(Error::Disconnected);
+        }
+        self.transport.write(&report)?;
+        self.transport.write(&encode_headset_save())?;
+        Ok(())
     }
 
     fn connection(&self) -> Connection {
@@ -384,11 +443,41 @@ impl<T: Transport> Device for SteelSeriesHeadset<T> {
             battery: self.has_battery,
             oled: None,
             lighting: None,
+            level_steps: vec![
+                (HeadsetSettingKind::MicSensitivity, 7),
+                (HeadsetSettingKind::MicMonitoring, 3),
+            ],
         })
     }
 
     fn read(&mut self, kind: SettingKind) -> Result<Option<Setting>> {
-        Err(Error::UnsupportedSetting(kind))
+        if !HEADSET_SETTINGS.contains(&kind) {
+            return Err(Error::UnsupportedSetting(kind));
+        }
+        if self.waiting || !self.connected {
+            return Ok(None);
+        }
+        match kind {
+            SettingKind::Headset(HeadsetSettingKind::MicSensitivity) => {
+                let audio = self.query_audio()?;
+                Ok(Some(Setting::Headset(HeadsetSetting::MicSensitivity(
+                    audio.mic_sensitivity,
+                ))))
+            }
+            SettingKind::Headset(HeadsetSettingKind::MicMonitoring) => {
+                let audio = self.query_audio()?;
+                Ok(Some(Setting::Headset(HeadsetSetting::MicMonitoring(
+                    audio.mic_monitoring,
+                ))))
+            }
+            SettingKind::Headset(HeadsetSettingKind::AutoShutOff) => {
+                let power = self.query_power()?;
+                Ok(Some(Setting::Headset(HeadsetSetting::AutoShutOff(
+                    power.auto_shut_off,
+                ))))
+            }
+            _ => Err(Error::UnsupportedSetting(kind)),
+        }
     }
 
     fn battery(&mut self) -> Result<Option<Battery>> {

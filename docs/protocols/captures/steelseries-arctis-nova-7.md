@@ -342,3 +342,43 @@ Equalizer, microphone, restored to `Flat`:
 > 27
 > 09
 ```
+
+## Persistence test
+
+Recorded 2026-12-26 with read-only HID queries on `MI_03` (`0xFFC0:0x0001`)
+after changing all settings in SteelSeries GG, clicking Save, and closing GG
+completely.
+
+After saving and closing GG:
+
+```text
+> b0
+< b0 03 64 03 64 64 00 01 01
+> 20
+< 20 04 02 00
+> a0
+< a0 0f 03 01 00 ff
+```
+
+After switching the headset off (~5 s) and back on, and again after unplugging
+and replugging the USB transmitter (GG still closed; `0xB0` byte `[6]` changed
+from `0x00` to `0x02` as Bluetooth powered on by default):
+
+```text
+> b0
+< b0 03 64 03 64 64 02 01 01
+> 20
+< 20 04 02 00
+> a0
+< a0 0f 03 01 00 ff
+```
+
+After setting microphone volume (`0x37 0x07`), sidetone (`0x39 0x01`), and
+auto-off Never (`0xA3 0x00`) with `0x09` from MyGearPanel:
+
+```text
+> 20
+< 20 07 01 01
+> a0
+< a0 00 03 01 00 ff
+```

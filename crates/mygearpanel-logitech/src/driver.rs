@@ -150,6 +150,7 @@ impl<T: Transport> LogitechMouse<T> {
                 battery: false,
                 oled: None,
                 lighting: None,
+                level_steps: Vec::new(),
             },
             supported: Vec::new(),
             notifications: VecDeque::new(),
@@ -296,6 +297,7 @@ impl<T: Transport> LogitechMouse<T> {
             battery: self.features.battery.is_some(),
             oled: None,
             lighting: None,
+            level_steps: Vec::new(),
         };
         self.supported = [
             (SettingKind::Dpi, true),

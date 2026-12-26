@@ -207,20 +207,21 @@ SteelSeries GG [S4], and cross-checked with HeadsetControl [S5].
 - The transmitter sends unsolicited notifications on `MI_05` (`ep=0x86`) for
   battery percentage, charging state, headset connection state, microphone mute
   and ChatMix dial changes, so no background polling is required.
-- GG sends `0x09` after every saved setting change; whether each setting
-  persists across power cycles is still an open question (see Open questions).
+- GG sends `0x09` after every saved setting change to persist settings in
+  onboard non-volatile memory (confirmed across both headset power cycles and
+  USB transmitter unplug/replug).
 
 ### Settings summary
 
 | Setting | Readback | Write | GG sends `0x09` | Observed values / notes |
 | ------- | -------- | ----- | --------------- | ----------------------- |
-| Auto-off timer | `0xA0` byte `[1]` (**single source**) | `0xA3 <min>` | yes | `0x0F` (15 min), `0x1E` (30 min) captured; GG offers Never, 1, 5, 10, 15, 30, 45, 60, 75, 90 min (`0x00` not yet captured) |
+| Auto-off timer | `0xA0` byte `[1]` (**single source**) | `0xA3 <min>` | yes | `0x00` (Never), `0x0F` (15 min), `0x14` (20 min), `0x1E` (30 min) captured; GG offers Never, 1, 5, 10, 15, 30, 45, 60, 75, 90 min (`0x05` and `0x0A` not yet verified on hardware) |
 | Mute LED brightness | `0xA0` byte `[2]` (**single source**) | `0xAE <level>` | yes | `0x01` (low), `0x02` (medium), `0x03` (high) captured; HeadsetControl [S5] lists `0x00..=0x03` (`0x00` off not yet captured) |
-| Bluetooth default on power-up | `0xB0` byte `[7]` (see quirk) | `0xB2 <0/1>` | yes | `0x00` (off), `0x01` (on); `0xB0` byte `[7]` remained `0x00` after `0xB2 0x01` + `0x09` |
+| Bluetooth default on power-up | `0xB0` byte `[7]` (**single source**) | `0xB2 <0/1>` | yes | `0x00` (off), `0x01` (on); reads back as `0x01` after saving and persists across power cycles |
 | Bluetooth call attenuation | `0xB0` byte `[8]` (**single source**) | `0xB3 <mode>` | yes | `0x00` (do nothing), `0x01` (-12 dB), `0x02` (mute game audio); updated live in `0xB0` |
-| Microphone volume | `0x20` byte `[1]` (**single source**) | `0x37 <level>` | yes | `0x03`, `0x07` captured; HeadsetControl [S5] lists `0..=7` (8 levels) |
-| Sidetone | `0x20` byte `[2]` | `0x39 <level>` | yes | `0x00` (off), `0x02` (medium) captured; GG shows Off / Low / Medium / High (`0x00..=0x03`) |
-| Volume limiter | `0x20` byte `[3]` (**single source**) | `0x3A <0/1>` | yes | `0x00` (off), `0x01` (on); see open question about post-power-cycle readback |
+| Microphone volume | `0x20` byte `[1]` (**single source**) | `0x37 <level>` | yes | `0x02`, `0x03`, `0x04`, `0x07` captured; HeadsetControl [S5] lists `0..=7` (8 levels; `0`, `1`, `5`, `6` not yet verified on hardware) |
+| Sidetone | `0x20` byte `[2]` | `0x39 <level>` | yes | `0x00` (off), `0x01` (low), `0x02` (medium), `0x03` (high) captured |
+| Volume limiter | `0x20` byte `[3]` (**single source**) | `0x3A <0/1>` | yes | `0x00` (off), `0x01` (on); persists across power cycles |
 | 2.4 GHz audio EQ | `0xA6 0x00`, `0x32 0x00` | `0xA7 0x00`, `0x33 0x00`, `0x27` | yes | 10 × 6-byte band records + ASCII preset name (**single source** [S4]) |
 | Bluetooth audio EQ | `0xA6 0x01`, `0x32 0x01` | `0xA7 0x01`, `0x33 0x01`, `0x27` | yes | 10 × 6-byte band records + ASCII preset name (**single source** [S4]) |
 | Microphone EQ | `0xA6 0x02`, `0x32 0x02` | `0xA7 0x02`, `0x33 0x02`, `0x27` | yes | 10 × 6-byte band records + ASCII preset name (**single source** [S4]) |
@@ -243,8 +244,8 @@ All commands are sent on `ep=0x00` (`wIndex=3`); replies arrive on `ep=0x84`
 | `3` | 1 | Charging state | `0x01` charging (USB-C connected), `0x03` discharging (**single source** [S4]); valid only while link state (`byte[1]`) is `0x03` (see notes) |
 | `4` | 1 | ChatMix game level | `0x00..=0x64` (`0..=100`); `0x64` when centered or turned toward Game |
 | `5` | 1 | ChatMix chat level | `0x00..=0x64` (`0..=100`); `0x64` when centered or turned toward Chat |
-| `6` | 1 | Unknown (possibly BT link state) | always `0x00` in captures (BT button not tested) |
-| `7` | 1 | Bluetooth default on power-up (expected) | remained `0x00` even after `0xB2 0x01` + `0x09` |
+| `6` | 1 | Bluetooth state (likely) | `0x00` when off; changed to `0x02` after powering on with Bluetooth default enabled |
+| `7` | 1 | Bluetooth default on power-up | `0x00` off, `0x01` on (persists across power cycles) |
 | `8` | 1 | Bluetooth call attenuation | `0x00` do nothing, `0x01` -12 dB, `0x02` mute game (updated live; **single source** [S4]; see open questions for offline value) |
 
 - Notes:
@@ -342,8 +343,8 @@ Each 6-byte band record:
 
 - Request: `a3 <minutes> 00...`
 - Response: none
-- Observed: `0x0F` (15 min), `0x1E` (30 min). GG UI lists Never, 1, 5, 10, 15,
-  30 (default), 45, 60, 75, 90 minutes.
+- Observed: `0x00` (Never), `0x0F` (15 min), `0x14` (20 min), `0x1E` (30 min).
+  GG UI lists Never, 1, 5, 10, 15, 30 (default), 45, 60, 75, 90 minutes.
 - Source: [S4], [S5]
 
 #### Mute LED brightness (`0xAE`)
@@ -358,8 +359,8 @@ Each 6-byte band record:
 
 - Request: `b2 <enabled> 00...`
 - Response: none
-- Observed: `0x00` (off), `0x01` (on).
-- Quirk: `0xB0` byte `[7]` stayed `0x00` even after sending `b2 01` and `09`.
+- Observed: `0x00` (off), `0x01` (on). Reads back in `0xB0` byte `[7]` after
+  saving and persists across power cycles.
 - Source: [S4], [S5]
 
 #### Bluetooth call attenuation (`0xB3`)
@@ -374,16 +375,16 @@ Each 6-byte band record:
 
 - Request: `37 <level> 00...`
 - Response: none
-- Observed: `0x03`, `0x07`. HeadsetControl [S5] lists `0x00..=0x07`
-  (8 levels).
+- Observed: `0x02`, `0x03`, `0x04`, `0x07`. HeadsetControl [S5] lists
+  `0x00..=0x07` (8 levels).
 - Source: [S4], [S5]
 
 #### Sidetone (`0x39`)
 
 - Request: `39 <level> 00...`
 - Response: none
-- Observed: `0x00` (off), `0x02` (medium). GG UI shows four steps: Off, Low,
-  Medium, High.
+- Observed: `0x00` (off), `0x01` (low), `0x02` (medium), `0x03` (high). GG UI
+  shows four steps: Off, Low, Medium, High.
 - Source: [S4], [S5]
 
 #### Volume limiter (`0x3A`)
@@ -403,8 +404,10 @@ Each 6-byte band record:
     (`00 09`) and after Bluetooth default on power-up (`06 09`).
   - After sending `0x09`, GG waited roughly 2.5–3.5 s before clearing the save
     button.
-  - Whether `0x09` actually persists every setting across power cycles on
-    `1038:22A1` is not yet verified (see Open questions).
+  - Confirmed on `1038:22A1` (FW `2.31` / `2.29`) to persist mic volume,
+    sidetone, volume limiter, auto-off, mute LED brightness, Bluetooth default
+    on power-up, Bluetooth call attenuation, and 2.4 GHz / mic EQ presets
+    across both headset power cycles and USB transmitter unplug/replug.
 - Source: [S4], [S5]
 
 ### Notifications (`MI_05`, `0xFF00:0x0001`, `ep=0x86`)
@@ -430,10 +433,13 @@ until enough was measured there.
 - Only USB traffic from our own device, the device's answers, and public
   open-source references were used. Nothing was taken from the vendor
   application's code, files or logs.
-- Persistence across power cycles has not yet been confirmed for each setting
-  (see Open questions). A future driver should wait for that test before
-  deciding which settings rely on onboard memory versus resending on
-  reconnect.
+- Persistence across power cycles and USB transmitter unplug/replug was
+  confirmed on `1038:22A1` (FW `2.31` / `2.29`) for mic volume, sidetone,
+  volume limiter, auto-off, mute LED brightness, Bluetooth default on power-up,
+  Bluetooth call attenuation, and both 2.4 GHz and microphone EQ presets/bands.
+  The headset stores its settings in onboard memory (`keeps_settings = true`),
+  so the driver reads them on connect and writes `0x09` after each change
+  without resending them on reconnect.
 - Because `MI_05` (`ep=0x86`) pushes battery, charging, connection, mic mute and
   ChatMix updates without polling, the driver does not poll in the background
   (matching CONTRIBUTING.md "Stay light").
@@ -443,17 +449,10 @@ until enough was measured there.
 Observed or referenced elsewhere but not yet confirmed by capture. Never send
 unconfirmed setters to a device.
 
-- **Setting persistence across power cycles:** GG sends `0x09` after every
-  saved change, but persistence has not yet been tested per setting (change in
-  GG → close GG completely → switch the headset off and on → record GG startup
-  to see what the headset first reports). In particular, volume limiter
-  (`0x20` byte `[3]`) read back as `0` after a power cycle even though `3a 01`
-  + `09` had been sent earlier, and GG immediately wrote `3a 00`.
-- Bluetooth power/link notifications and `0xB0` byte `[6]` were not captured
-  because the Bluetooth button test was skipped.
-- `0xB0` byte `[7]` remained `0x00` after writing `b2 01` and `09`; it is not
-  yet known whether Bluetooth default on power-up can be read back reliably
-  (or only takes effect after a power cycle).
+- Bluetooth power/link notifications were not captured because the Bluetooth
+  button test was skipped. `0xB0` byte `[6]` changed from `0x00` to `0x02`
+  after powering the headset back on with Bluetooth default on power-up enabled
+  (`0xB0` byte `[7] == 0x01`).
 - `0xB0` byte `[8]` briefly reported `0x01` while the headset was disconnected
   (`b0 02 2f 00 64 64 00 00 01`), even though Bluetooth call attenuation had
   been restored to `0x00`.
@@ -464,9 +463,8 @@ unconfirmed setters to a device.
   and `0x09`.
 - Meaning of `0xA0` trailing bytes `[3..=5]` (`01 00 ff`), query `0x14`
   (reply `14 ff`), and `0xA6`/`0xA7` byte `[2]` (`0x00`).
-- Untested value endpoints: auto-off `0x00` (Never) and other `1..90` values,
-  mute LED `0x00` (off), sidetone `0x01` / `0x03`, and microphone volume
-  `0x00..=0x02` / `0x04..=0x06` (HeadsetControl [S5] lists `0..=7`).
+- Untested value endpoints: mute LED `0x00` (off), and microphone volume
+  `0x00..=0x01` / `0x05..=0x06` (HeadsetControl [S5] lists `0..=7`).
 - Whether `0x09` is required for settings to take effect immediately or only to
   persist them across power cycles.
 - Purpose of the 515-byte feature report on `MI_03` (`0xFFC0:0x0001`).

@@ -5,8 +5,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use mygearpanel_core::{
-    Battery, Brightness, Connection, Device, DeviceEvent, Dpi, Error, Lighting, MockTransport,
-    Result, RgbColor, Setting, SettingKind, Transport, WaitHandle,
+    AutoShutOff, Battery, Brightness, Connection, Device, DeviceEvent, Dpi, Error, HeadsetSetting,
+    HeadsetSettingKind, Level, Lighting, MockTransport, Result, RgbColor, Setting, SettingKind,
+    Transport, WaitHandle,
 };
 use mygearpanel_steelseries::{
     DIRECT_LIGHTING_REPORT_LEN, HEADSET_REPORT_LEN, MODELS, OLED_PIXELS_LEN, OLED_REPORT_LEN,
@@ -350,7 +351,15 @@ fn headset_connect_online_reads_battery_and_skips_chatmix_jitter() {
     assert_eq!(headset.connection(), Connection::Wireless);
     assert_eq!(headset.info().name, "Arctis Nova 7 Wireless");
     assert_eq!(headset.info().product_id, 0x22A1);
-    assert_eq!(headset.supported_settings(), []);
+    assert_eq!(
+        headset.supported_settings(),
+        [
+            SettingKind::Headset(HeadsetSettingKind::MicSensitivity),
+            SettingKind::Headset(HeadsetSettingKind::MicMonitoring),
+            SettingKind::Headset(HeadsetSettingKind::AutoShutOff),
+        ]
+    );
+    assert!(headset.keeps_settings());
     assert!(headset.capabilities().unwrap().battery);
     assert_eq!(transport.written().len(), 1);
     assert_eq!(transport.written()[0].len(), HEADSET_REPORT_LEN);
@@ -458,6 +467,112 @@ fn headset_rejects_apply_and_read_without_writing() {
     assert!(matches!(
         headset.read(SettingKind::Dpi),
         Err(Error::UnsupportedSetting(SettingKind::Dpi))
+    ));
+    assert_eq!(transport.written().len(), writes_before);
+}
+
+#[test]
+fn headset_read_queries_fresh_values_each_time() {
+    // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Persistence test
+    let transport = ScriptedMock::with_replies([
+        vec![0x00, 0xB0, 0x03, 0x30, 0x03, 0x64, 0x64],
+        vec![0x00, 0x20, 0x04, 0x02, 0x00],
+        vec![0x00, 0x20, 0x07, 0x00, 0x01],
+        vec![0x00, 0xA0, 0x0F, 0x03, 0x01, 0x00, 0xFF],
+        vec![0x00, 0xA0, 0x1E, 0x02, 0x01, 0x00, 0xFF],
+    ]);
+    let mut headset = SteelSeriesHeadset::connect(transport.clone(), &MODELS[1]).unwrap();
+
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(HeadsetSettingKind::MicSensitivity))
+            .unwrap(),
+        Some(Setting::Headset(HeadsetSetting::MicSensitivity(
+            Level::new(57).unwrap()
+        )))
+    );
+    // Second read queries the headset again so external changes (for example
+    // from SteelSeries GG) are picked up without reconnecting.
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(HeadsetSettingKind::MicMonitoring))
+            .unwrap(),
+        Some(Setting::Headset(HeadsetSetting::MicMonitoring(
+            Level::new(0).unwrap()
+        )))
+    );
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(HeadsetSettingKind::AutoShutOff))
+            .unwrap(),
+        Some(Setting::Headset(HeadsetSetting::AutoShutOff(
+            AutoShutOff::Other(15)
+        )))
+    );
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(HeadsetSettingKind::AutoShutOff))
+            .unwrap(),
+        Some(Setting::Headset(HeadsetSetting::AutoShutOff(
+            AutoShutOff::After30Minutes
+        )))
+    );
+    assert_eq!(transport.written().len(), 5);
+    assert_eq!(&transport.written()[1][..2], &[0x00, 0x20]);
+    assert_eq!(&transport.written()[2][..2], &[0x00, 0x20]);
+    assert_eq!(&transport.written()[3][..2], &[0x00, 0xA0]);
+    assert_eq!(&transport.written()[4][..2], &[0x00, 0xA0]);
+}
+
+#[test]
+fn headset_apply_writes_command_followed_by_save() {
+    let transport = ScriptedMock::with_replies([vec![0x00, 0xB0, 0x03, 0x30, 0x03, 0x64, 0x64]]);
+    let mut headset = SteelSeriesHeadset::connect(transport.clone(), &MODELS[1]).unwrap();
+
+    headset
+        .apply(Setting::Headset(HeadsetSetting::MicSensitivity(
+            Level::new(43).unwrap(),
+        )))
+        .unwrap();
+    headset
+        .apply(Setting::Headset(HeadsetSetting::MicMonitoring(
+            Level::new(67).unwrap(),
+        )))
+        .unwrap();
+    headset
+        .apply(Setting::Headset(HeadsetSetting::AutoShutOff(
+            AutoShutOff::After10Minutes,
+        )))
+        .unwrap();
+
+    let written = transport.written();
+    assert_eq!(written.len(), 7);
+    assert_eq!(&written[1][..3], &[0x00, 0x37, 0x03]);
+    assert_eq!(&written[2][..2], &[0x00, 0x09]);
+    assert_eq!(&written[3][..3], &[0x00, 0x39, 0x02]);
+    assert_eq!(&written[4][..2], &[0x00, 0x09]);
+    assert_eq!(&written[5][..3], &[0x00, 0xA3, 0x0A]);
+    assert_eq!(&written[6][..2], &[0x00, 0x09]);
+}
+
+#[test]
+fn headset_offline_read_returns_none_and_apply_returns_disconnected() {
+    let transport = ScriptedMock::with_replies([vec![0x00, 0xB0, 0x02, 0x2F, 0x00, 0x64, 0x64]]);
+    let mut headset = SteelSeriesHeadset::connect(transport.clone(), &MODELS[1]).unwrap();
+    let writes_before = transport.written().len();
+
+    headset.refresh().unwrap();
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(HeadsetSettingKind::MicSensitivity))
+            .unwrap(),
+        None
+    );
+    assert!(matches!(
+        headset.apply(Setting::Headset(HeadsetSetting::AutoShutOff(
+            AutoShutOff::After30Minutes
+        ))),
+        Err(Error::Disconnected)
     ));
     assert_eq!(transport.written().len(), writes_before);
 }

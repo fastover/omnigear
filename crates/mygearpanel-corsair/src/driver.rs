@@ -468,6 +468,7 @@ impl<T: Transport> Device for CorsairKeyboard<T> {
                 onboard: false,
                 brightness: BrightnessControl::Independent,
             }),
+            level_steps: Vec::new(),
         })
     }
 

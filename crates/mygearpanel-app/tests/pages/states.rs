@@ -642,20 +642,18 @@ fn headset_states(language: Language) -> Vec<(&'static str, Model)> {
         ("headset-off-battery", tab(SampleState::HeadsetOff, 3)),
         ("headset-off-device", tab(SampleState::HeadsetOff, 4)),
         (
-            "headset-battery-only",
-            model(
-                Page::Main,
-                language,
-                [Msg::DevicesChanged(devices_in(SampleState::HeadsetBattery))],
-            ),
+            "headset-simple-microphone",
+            tab(SampleState::HeadsetSimple, 0),
         ),
+        ("headset-simple-battery", tab(SampleState::HeadsetSimple, 1)),
+        ("headset-simple-device", tab(SampleState::HeadsetSimple, 2)),
         (
-            "headset-battery-only-off",
+            "headset-simple-off",
             model(
                 Page::Main,
                 language,
                 [Msg::DevicesChanged(devices_in(
-                    SampleState::HeadsetBatteryOff,
+                    SampleState::HeadsetSimpleOff,
                 ))],
             ),
         ),
@@ -756,6 +754,7 @@ pub fn steelseries_keyboard() -> DeviceView {
                 onboard: true,
                 brightness: BrightnessControl::StaticColorOnly,
             }),
+            level_steps: Vec::new(),
         },
         supported: vec![SettingKind::Brightness, SettingKind::Lighting],
         settings: Vec::new(),

@@ -89,6 +89,7 @@ impl<T: Transport> Device for ExampleMouse<T> {
             battery: false,
             oled: None,
             lighting: None,
+            level_steps: Vec::new(),
         })
     }
 
