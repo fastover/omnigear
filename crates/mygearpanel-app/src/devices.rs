@@ -157,6 +157,13 @@ impl VendorApp {
     const fn needs_device_alone(self) -> bool {
         matches!(self, Self::CorsairIcue)
     }
+
+    /// Tells whether the worker leaves devices of this vendor alone while this
+    /// application runs (either closing the handle for iCUE or pausing asks
+    /// for Turtle Beach Swarm II).
+    pub(crate) const fn leaves_device_alone(self) -> bool {
+        matches!(self, Self::CorsairIcue | Self::TurtleBeachSwarm)
+    }
 }
 
 /// How long after another program was noticed at a device the vendor
@@ -2999,6 +3006,7 @@ mod tests {
                     battery: false,
                     oled: None,
                     lighting: None,
+                    level_steps: Vec::new(),
                 });
             }
             Ok(Capabilities {
@@ -3027,6 +3035,7 @@ mod tests {
                 battery: true,
                 oled: None,
                 lighting: None,
+                level_steps: Vec::new(),
             })
         }
 
@@ -3191,6 +3200,7 @@ mod tests {
                     height: 40,
                 }),
                 lighting: None,
+                level_steps: Vec::new(),
             })
         }
 
@@ -6885,6 +6895,7 @@ mod tests {
                     onboard: true,
                     brightness: mygearpanel_core::BrightnessControl::StaticColorOnly,
                 }),
+                level_steps: Vec::new(),
             })
         }
 
@@ -7130,6 +7141,7 @@ mod tests {
                 battery: true,
                 oled: None,
                 lighting: None,
+                level_steps: Vec::new(),
             })
         }
 
@@ -7798,6 +7810,7 @@ mod tests {
                     onboard: false,
                     brightness: mygearpanel_core::BrightnessControl::Independent,
                 }),
+                level_steps: Vec::new(),
             })
         }
 

@@ -1,6 +1,6 @@
 //! Pure functions that build and parse SteelSeries HID reports.
 
-use mygearpanel_core::{Battery, Brightness, Error, Result, RgbColor};
+use mygearpanel_core::{AutoShutOff, Battery, Brightness, Error, Level, Result, RgbColor};
 
 use crate::models::KeyIdRange;
 
@@ -40,6 +40,24 @@ pub const HEADSET_REPORT_LEN: usize = 65;
 /// Command byte for querying Arctis Nova 7 status (`MI_03`).
 pub const HEADSET_STATUS_COMMAND: u8 = 0xB0;
 
+/// Command byte for reading Arctis Nova 7 audio and microphone settings (`MI_03`).
+pub const HEADSET_AUDIO_READ_COMMAND: u8 = 0x20;
+
+/// Command byte for reading Arctis Nova 7 power and mute LED settings (`MI_03`).
+pub const HEADSET_POWER_READ_COMMAND: u8 = 0xA0;
+
+/// Command byte for setting Arctis Nova 7 microphone volume (`0..=7`, `MI_03`).
+pub const HEADSET_SET_MIC_VOLUME_COMMAND: u8 = 0x37;
+
+/// Command byte for setting Arctis Nova 7 sidetone level (`0..=3`, `MI_03`).
+pub const HEADSET_SET_SIDETONE_COMMAND: u8 = 0x39;
+
+/// Command byte for setting Arctis Nova 7 auto-off timer in minutes (`MI_03`).
+pub const HEADSET_SET_AUTO_OFF_COMMAND: u8 = 0xA3;
+
+/// Command byte sent after setting writes to persist them to onboard memory (`MI_03`).
+pub const HEADSET_SAVE_COMMAND: u8 = 0x09;
+
 /// Notification event byte for battery percentage changes (`MI_05`).
 pub const HEADSET_EVENT_BATTERY: u8 = 0xB7;
 
@@ -53,6 +71,24 @@ const HEADSET_LINK_DISCONNECTED: u8 = 0x02;
 const HEADSET_LINK_CONNECTED: u8 = 0x03;
 const HEADSET_CHARGING: u8 = 0x01;
 const HEADSET_DISCHARGING: u8 = 0x03;
+const HEADSET_MAX_MIC_VOLUME: u8 = 7;
+const HEADSET_MAX_SIDETONE: u8 = 3;
+
+/// Decoded audio and microphone settings from an Arctis Nova 7 `0x20` reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeadsetAudioSettings {
+    /// Microphone sensitivity (`0x20` byte `[1]`, scaled from `0..=7`).
+    pub mic_sensitivity: Level,
+    /// Microphone monitoring / sidetone (`0x20` byte `[2]`, scaled from `0..=3`).
+    pub mic_monitoring: Level,
+}
+
+/// Decoded power settings from an Arctis Nova 7 `0xA0` reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeadsetPowerSettings {
+    /// Auto shut-off timer (`0xA0` byte `[1]`, in minutes).
+    pub auto_shut_off: AutoShutOff,
+}
 
 /// Decoded answer to a headset status query (`0xB0`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -253,6 +289,149 @@ pub fn decode_headset_notification(report: &[u8]) -> Option<HeadsetNotification>
         },
         _ => None,
     }
+}
+
+/// Builds the 65-byte read-only audio/microphone settings request (`0x20`) for `MI_03`.
+// [0] report id 0x00  [1] command 0x20  [2..65] 0x00
+#[must_use]
+pub fn encode_headset_audio_read() -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(HEADSET_AUDIO_READ_COMMAND, None)
+}
+
+/// Tells whether `report` is a reply to a headset audio/microphone read (`0x20`).
+// [0] report id 0x00  [1] command 0x20  [...]
+#[must_use]
+pub fn is_headset_audio_reply(report: &[u8]) -> bool {
+    report.len() >= 2 && report[0] == HEADSET_REPORT_ID && report[1] == HEADSET_AUDIO_READ_COMMAND
+}
+
+/// Parses a `0x20` audio/microphone settings reply read from Windows HID (`MI_03`).
+///
+/// # Errors
+///
+/// Returns [`Error::Protocol`] if the report is shorter than 4 bytes, does not
+/// start with `00 20`, or has out-of-range microphone volume (`> 7`) or
+/// sidetone (`> 3`) values.
+// [0] report id 0x00  [1] command 0x20  [2] mic volume 0..=7  [3] sidetone 0..=3  [4] volume limiter  [...]
+pub fn decode_headset_audio(report: &[u8]) -> Result<HeadsetAudioSettings> {
+    if report.len() < 4 || !is_headset_audio_reply(report) {
+        return Err(Error::Protocol {
+            message: format!(
+                "invalid headset audio reply (len={}, head={:02x?})",
+                report.len(),
+                &report[..report.len().min(4)]
+            ),
+        });
+    }
+    let raw_mic = report[2];
+    let raw_sidetone = report[3];
+    if raw_mic > HEADSET_MAX_MIC_VOLUME {
+        return Err(Error::Protocol {
+            message: format!("headset mic volume {raw_mic} exceeds {HEADSET_MAX_MIC_VOLUME}"),
+        });
+    }
+    if raw_sidetone > HEADSET_MAX_SIDETONE {
+        return Err(Error::Protocol {
+            message: format!("headset sidetone {raw_sidetone} exceeds {HEADSET_MAX_SIDETONE}"),
+        });
+    }
+    Ok(HeadsetAudioSettings {
+        mic_sensitivity: scale_to_level(raw_mic, HEADSET_MAX_MIC_VOLUME),
+        mic_monitoring: scale_to_level(raw_sidetone, HEADSET_MAX_SIDETONE),
+    })
+}
+
+/// Builds the 65-byte read-only power/LED settings request (`0xA0`) for `MI_03`.
+// [0] report id 0x00  [1] command 0xA0  [2..65] 0x00
+#[must_use]
+pub fn encode_headset_power_read() -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(HEADSET_POWER_READ_COMMAND, None)
+}
+
+/// Tells whether `report` is a reply to a headset power/LED read (`0xA0`).
+// [0] report id 0x00  [1] command 0xA0  [...]
+#[must_use]
+pub fn is_headset_power_reply(report: &[u8]) -> bool {
+    report.len() >= 2 && report[0] == HEADSET_REPORT_ID && report[1] == HEADSET_POWER_READ_COMMAND
+}
+
+/// Parses a `0xA0` power/LED settings reply read from Windows HID (`MI_03`).
+///
+/// # Errors
+///
+/// Returns [`Error::Protocol`] if the report is shorter than 3 bytes or does
+/// not start with `00 a0`.
+// [0] report id 0x00  [1] command 0xA0  [2] auto-off minutes  [3] mute LED  [...]
+pub fn decode_headset_power(report: &[u8]) -> Result<HeadsetPowerSettings> {
+    if report.len() < 3 || !is_headset_power_reply(report) {
+        return Err(Error::Protocol {
+            message: format!(
+                "invalid headset power reply (len={}, head={:02x?})",
+                report.len(),
+                &report[..report.len().min(4)]
+            ),
+        });
+    }
+    Ok(HeadsetPowerSettings {
+        auto_shut_off: AutoShutOff::from_minutes(report[2]),
+    })
+}
+
+/// Builds the 65-byte microphone volume write report (`0x37`, `0..=7`) for `MI_03`.
+// [0] report id 0x00  [1] command 0x37  [2] mic volume 0..=7  [3..65] 0x00
+#[must_use]
+pub fn encode_headset_mic_volume(level: Level) -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(
+        HEADSET_SET_MIC_VOLUME_COMMAND,
+        Some(scale_from_level(level, HEADSET_MAX_MIC_VOLUME)),
+    )
+}
+
+/// Builds the 65-byte sidetone write report (`0x39`, `0..=3`) for `MI_03`.
+// [0] report id 0x00  [1] command 0x39  [2] sidetone 0..=3  [3..65] 0x00
+#[must_use]
+pub fn encode_headset_sidetone(level: Level) -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(
+        HEADSET_SET_SIDETONE_COMMAND,
+        Some(scale_from_level(level, HEADSET_MAX_SIDETONE)),
+    )
+}
+
+/// Builds the 65-byte auto-off timer write report (`0xA3`, minutes) for `MI_03`.
+// [0] report id 0x00  [1] command 0xA3  [2] minutes  [3..65] 0x00
+#[must_use]
+pub fn encode_headset_auto_shut_off(after: AutoShutOff) -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(HEADSET_SET_AUTO_OFF_COMMAND, Some(after.minutes()))
+}
+
+/// Builds the 65-byte save report (`0x09`) that persists setting changes to onboard memory.
+// [0] report id 0x00  [1] command 0x09  [2..65] 0x00
+#[must_use]
+pub fn encode_headset_save() -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(HEADSET_SAVE_COMMAND, None)
+}
+
+fn encode_headset_command(command: u8, value: Option<u8>) -> [u8; HEADSET_REPORT_LEN] {
+    let mut report = [0_u8; HEADSET_REPORT_LEN];
+    report[0] = HEADSET_REPORT_ID;
+    report[1] = command;
+    if let Some(value) = value {
+        report[2] = value;
+    }
+    report
+}
+
+fn scale_to_level(raw: u8, max: u8) -> Level {
+    let raw = u16::from(raw.min(max));
+    let max = u16::from(max);
+    let percent = u8::try_from((raw * 100 + max / 2) / max).unwrap_or(Level::MAX);
+    Level::new(percent).unwrap_or(Level::ZERO)
+}
+
+fn scale_from_level(level: Level, max: u8) -> u8 {
+    let percent = u16::from(level.get());
+    let max_u16 = u16::from(max);
+    u8::try_from((percent * max_u16 + 50) / 100).unwrap_or(max)
 }
 
 #[cfg(test)]
@@ -512,5 +691,132 @@ mod tests {
         assert_eq!(decode_headset_notification(&[0x00, 0xB7, 0x65]), None);
         assert_eq!(decode_headset_notification(&[0x00, 0xB9, 0x01]), None);
         assert_eq!(decode_headset_notification(&[0x00, 0xBB, 0x02]), None);
+    }
+
+    #[test]
+    fn encode_headset_audio_and_power_reads_match_captures() {
+        // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Startup readback
+        let audio = encode_headset_audio_read();
+        let power = encode_headset_power_read();
+
+        assert_eq!(audio.len(), HEADSET_REPORT_LEN);
+        assert_eq!(&audio[..2], &[0x00, 0x20]);
+        assert!(audio[2..].iter().all(|&byte| byte == 0x00));
+
+        assert_eq!(power.len(), HEADSET_REPORT_LEN);
+        assert_eq!(&power[..2], &[0x00, 0xA0]);
+        assert!(power[2..].iter().all(|&byte| byte == 0x00));
+    }
+
+    #[test]
+    fn decode_headset_audio_matches_captured_replies() {
+        // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Startup readback, Audio/mic settings (20)
+        let startup = [0x00, 0x20, 0x07, 0x00, 0x01];
+        assert_eq!(
+            decode_headset_audio(&startup).unwrap(),
+            HeadsetAudioSettings {
+                mic_sensitivity: Level::new(100).unwrap(),
+                mic_monitoring: Level::new(0).unwrap(),
+            }
+        );
+
+        // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Persistence test
+        let mid = [0x00, 0x20, 0x04, 0x02, 0x00];
+        assert_eq!(
+            decode_headset_audio(&mid).unwrap(),
+            HeadsetAudioSettings {
+                mic_sensitivity: Level::new(57).unwrap(),
+                mic_monitoring: Level::new(67).unwrap(),
+            }
+        );
+    }
+
+    #[test]
+    fn decode_headset_audio_rejects_invalid_reports() {
+        assert!(matches!(
+            decode_headset_audio(&[0x00, 0x20, 0x07]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_audio(&[0x00, 0xB0, 0x03, 0x30]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_audio(&[0x00, 0x20, 0x08, 0x00]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_audio(&[0x00, 0x20, 0x07, 0x04]),
+            Err(Error::Protocol { .. })
+        ));
+    }
+
+    #[test]
+    fn decode_headset_power_matches_captured_replies_and_maps_intervals() {
+        // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Startup readback, Power/LED settings (a0)
+        assert_eq!(
+            decode_headset_power(&[0x00, 0xA0, 0x1E, 0x02, 0x01, 0x00, 0xFF]).unwrap(),
+            HeadsetPowerSettings {
+                auto_shut_off: AutoShutOff::After30Minutes,
+            }
+        );
+        assert_eq!(
+            decode_headset_power(&[0x00, 0xA0, 0x00, 0x02]).unwrap(),
+            HeadsetPowerSettings {
+                auto_shut_off: AutoShutOff::Never,
+            }
+        );
+        assert_eq!(
+            decode_headset_power(&[0x00, 0xA0, 0x05, 0x02]).unwrap(),
+            HeadsetPowerSettings {
+                auto_shut_off: AutoShutOff::After5Minutes,
+            }
+        );
+        assert_eq!(
+            decode_headset_power(&[0x00, 0xA0, 0x0A, 0x02]).unwrap(),
+            HeadsetPowerSettings {
+                auto_shut_off: AutoShutOff::After10Minutes,
+            }
+        );
+        assert_eq!(
+            decode_headset_power(&[0x00, 0xA0, 0x0F, 0x03]).unwrap(),
+            HeadsetPowerSettings {
+                auto_shut_off: AutoShutOff::Other(15),
+            }
+        );
+        assert_eq!(
+            decode_headset_power(&[0x00, 0xA0, 0x3C, 0x02]).unwrap(),
+            HeadsetPowerSettings {
+                auto_shut_off: AutoShutOff::Other(60),
+            }
+        );
+        assert!(matches!(
+            decode_headset_power(&[0x00, 0xA0]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_power(&[0x00, 0x20, 0x07]),
+            Err(Error::Protocol { .. })
+        ));
+    }
+
+    #[test]
+    fn encode_headset_setting_writes_and_save_match_captures() {
+        // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Settings writes
+        let mic = encode_headset_mic_volume(Level::new(43).unwrap());
+        assert_eq!(&mic[..3], &[0x00, 0x37, 0x03]);
+        assert!(mic[3..].iter().all(|&byte| byte == 0x00));
+
+        let sidetone = encode_headset_sidetone(Level::new(67).unwrap());
+        assert_eq!(&sidetone[..3], &[0x00, 0x39, 0x02]);
+        assert!(sidetone[3..].iter().all(|&byte| byte == 0x00));
+
+        let shut_off = encode_headset_auto_shut_off(AutoShutOff::After30Minutes);
+        assert_eq!(&shut_off[..3], &[0x00, 0xA3, 0x1E]);
+        assert!(shut_off[3..].iter().all(|&byte| byte == 0x00));
+
+        let save = encode_headset_save();
+        assert_eq!(&save[..2], &[0x00, 0x09]);
+        assert!(save[2..].iter().all(|&byte| byte == 0x00));
     }
 }

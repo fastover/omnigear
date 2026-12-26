@@ -275,6 +275,38 @@ pub enum AutoShutOff {
     After20Minutes,
     /// After 30 minutes.
     After30Minutes,
+    /// After another number of minutes (for example 15 or 60 set in the
+    /// vendor application).
+    Other(u8),
+}
+
+impl AutoShutOff {
+    /// Creates an auto shut-off interval from a number of minutes (`0` is
+    /// [`Self::Never`]).
+    #[must_use]
+    pub const fn from_minutes(minutes: u8) -> Self {
+        match minutes {
+            0 => Self::Never,
+            5 => Self::After5Minutes,
+            10 => Self::After10Minutes,
+            20 => Self::After20Minutes,
+            30 => Self::After30Minutes,
+            other => Self::Other(other),
+        }
+    }
+
+    /// Returns the interval in minutes (`0` for [`Self::Never`]).
+    #[must_use]
+    pub const fn minutes(self) -> u8 {
+        match self {
+            Self::Never => 0,
+            Self::After5Minutes => 5,
+            Self::After10Minutes => 10,
+            Self::After20Minutes => 20,
+            Self::After30Minutes => 30,
+            Self::Other(minutes) => minutes,
+        }
+    }
 }
 
 /// Which quiet game sounds a headset amplifies.

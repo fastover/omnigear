@@ -15,7 +15,7 @@ use mygearpanel_steelseries::{MODELS, Model};
 const START: &str = "<!-- devices:steelseries:start -->";
 const END: &str = "<!-- devices:steelseries:end -->";
 const KEYBOARD_SETTINGS: &str = "static RGB lighting, brightness, OLED live stats (128x40)";
-const HEADSET_SETTINGS: &str = "battery";
+const HEADSET_SETTINGS: &str = "microphone, auto shut-off, battery";
 
 fn devices_md() -> &'static Path {
     Path::new(concat!(

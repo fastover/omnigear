@@ -111,7 +111,7 @@ know nothing about devices, and the drivers know nothing about windows. Only
     window (with `--sample-devices [state]`, the main page with
     sample devices instead of the connected ones; states:
     `connected`, `low-battery`, `charging`, `not-connected`, `several`,
-    `headset`, `headset-off`, `headset-battery`, `headset-battery-off`,
+    `headset`, `headset-off`, `headset-simple`, `headset-simple-off`,
     `keyboard`, `keyboard-controlled`,
     `keyboard-usual`, `keyboard-effect`, `keyboard-effect-help`, `keyboard-music`,
     `keyboard-indicators`,
@@ -254,7 +254,8 @@ rebuilt after every change; nothing in the element tree is mutated by hand.
   install folder: any file there makes the installer say that MyGearPanel is
   already installed.
   Some devices are the other way round. One that stores its settings itself
-  (`Device::keeps_settings`, the Turtle Beach headset and the Corsair keyboard)
+  (`Device::keeps_settings`, the Turtle Beach and SteelSeries headsets and the
+  Corsair keyboard)
   is read on connect, when the window is shown or its page opened, after a
   change and when the session is unlocked; nothing of it is saved. The keyboard is
   also read half a second after another program, such as `mygearpanel-cli`, last got

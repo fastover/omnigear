@@ -5,8 +5,9 @@
 //! that was not read yet (the headset is off) is left out.
 
 use mygearpanel_core::{
-    AutoShutOff, ButtonFunction, Equalizer, Gain, GamePreset, HeadsetSetting, HeadsetSettingKind,
-    HearingBoostMode, HubLight, Level, MicPreset, Setting, SettingKind, WheelFunction,
+    AutoShutOff, ButtonFunction, Capabilities, Equalizer, Gain, GamePreset, HeadsetSetting,
+    HeadsetSettingKind, HearingBoostMode, HubLight, Level, MicPreset, Setting, SettingKind,
+    WheelFunction,
 };
 use mygearpanel_i18n::Strings;
 use mygearpanel_ui::Element;
@@ -15,7 +16,7 @@ use mygearpanel_ui::widget::{self, Badge, Card, Choices, Switch};
 
 use crate::app::{DeviceTab, HelpTopic, Msg};
 use crate::devices::DeviceView;
-use crate::setting_rows::{device_page, percent_row, with_help};
+use crate::setting_rows::{device_page, percent_row, stepped_percent_row, with_help};
 use crate::settings_store::DeviceKey;
 
 /// Which quiet game sounds are amplified, in the order shown.
@@ -159,6 +160,7 @@ pub(crate) fn tab(
         key: view.key,
         enabled: view.connection.is_some(),
         is_mic_muted: is_mic_muted(view),
+        capabilities: &view.capabilities,
         settings,
         help,
         strings,
@@ -190,6 +192,7 @@ struct Page<'a> {
     key: DeviceKey,
     enabled: bool,
     is_mic_muted: bool,
+    capabilities: &'a Capabilities,
     settings: Vec<HeadsetSetting>,
     help: Option<HelpTopic>,
     strings: &'a Strings,
@@ -216,19 +219,19 @@ impl Page<'_> {
     }
 
     /// Returns buttons for `values`, with `current` chosen.
-    fn choices<T: Copy + PartialEq>(
+    fn choices<T: Copy + PartialEq, L: Into<String>>(
         &self,
         values: &[T],
         current: T,
         enabled: bool,
-        label: impl Fn(T) -> &'static str,
+        label: impl Fn(T) -> L,
         setting: impl Fn(T) -> HeadsetSetting,
     ) -> Choices<Msg> {
         let selected = values.iter().position(|&value| value == current);
         Choices::new(
             values
                 .iter()
-                .map(|&value| (label(value).to_owned(), change(self.key, setting(value)))),
+                .map(|&value| (label(value).into(), change(self.key, setting(value)))),
             selected.unwrap_or(values.len()),
         )
         .enabled(self.enabled && enabled)
@@ -243,10 +246,15 @@ impl Page<'_> {
         setting: impl Fn(Level) -> HeadsetSetting + Copy + 'static,
     ) -> Element<Msg> {
         let key = self.key;
-        percent_row(name, level.get(), self.enabled && enabled, move |percent| {
+        let on_set = move |percent| {
             // The slider ends at the highest level.
             change(key, setting(Level::new(percent).unwrap_or(level)))
-        })
+        };
+        if let Some(max_step) = self.capabilities.level_max_step(setting(level).kind()) {
+            stepped_percent_row(name, level.get(), max_step, self.enabled && enabled, on_set)
+        } else {
+            percent_row(name, level.get(), self.enabled && enabled, on_set)
+        }
     }
 
     fn noise_cancellation(&self) -> Option<Element<Msg>> {
@@ -523,14 +531,23 @@ impl Page<'_> {
         })?;
         // Minutes are written the same in every language.
         let label = |after| match after {
-            AutoShutOff::Never => strings.auto_shut_off_never,
-            AutoShutOff::After5Minutes => "5 min",
-            AutoShutOff::After10Minutes => "10 min",
-            AutoShutOff::After20Minutes => "20 min",
-            AutoShutOff::After30Minutes => "30 min",
+            AutoShutOff::Never => strings.auto_shut_off_never.to_owned(),
+            AutoShutOff::After5Minutes => "5 min".to_owned(),
+            AutoShutOff::After10Minutes => "10 min".to_owned(),
+            AutoShutOff::After20Minutes => "20 min".to_owned(),
+            AutoShutOff::After30Minutes => "30 min".to_owned(),
+            AutoShutOff::Other(minutes) => format!("{minutes} min"),
         };
+        let mut choices = AUTO_SHUT_OFFS.to_vec();
+        if matches!(shut_off, AutoShutOff::Other(_)) {
+            let pos = choices
+                .iter()
+                .position(|after| after.minutes() > shut_off.minutes())
+                .unwrap_or(choices.len());
+            choices.insert(pos, shut_off);
+        }
         let mut card = Card::new().title(strings.auto_shut_off).child(self.choices(
-            &AUTO_SHUT_OFFS,
+            &choices,
             shut_off,
             true,
             label,

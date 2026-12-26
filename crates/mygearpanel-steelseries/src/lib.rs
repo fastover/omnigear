@@ -1,5 +1,6 @@
 //! Driver for SteelSeries Apex keyboards (OLED display and RGB lighting) and
-//! Arctis Nova 7 wireless headsets (connection state and battery status).
+//! Arctis Nova 7 wireless headsets (connection state, battery, microphone, and
+//! auto shut-off settings).
 //!
 //! The protocol facts it relies on are written down, with sources, in
 //! `docs/protocols/steelseries.md`.
@@ -25,11 +26,17 @@ pub use models::{
     is_oled_collection, model_for,
 };
 pub use protocol::{
-    DIRECT_LIGHTING_COMMAND, DIRECT_LIGHTING_REPORT_LEN, HEADSET_EVENT_BATTERY,
-    HEADSET_EVENT_CHARGING, HEADSET_EVENT_LINK, HEADSET_REPORT_ID, HEADSET_REPORT_LEN,
-    HEADSET_STATUS_COMMAND, HeadsetNotification, HeadsetStatus, MAX_DIRECT_LIGHTING_KEYS,
-    OLED_COMMAND, OLED_PIXELS_LEN, OLED_REPORT_ID, OLED_REPORT_LEN, ONBOARD_LIGHTING_COMMAND,
-    ONBOARD_LIGHTING_REPORT_LEN, decode_headset_notification, decode_headset_status,
-    encode_direct_lighting, encode_headset_status_request, encode_oled_frame,
-    encode_onboard_lighting, is_headset_status_reply,
+    DIRECT_LIGHTING_COMMAND, DIRECT_LIGHTING_REPORT_LEN, HEADSET_AUDIO_READ_COMMAND,
+    HEADSET_EVENT_BATTERY, HEADSET_EVENT_CHARGING, HEADSET_EVENT_LINK, HEADSET_POWER_READ_COMMAND,
+    HEADSET_REPORT_ID, HEADSET_REPORT_LEN, HEADSET_SAVE_COMMAND, HEADSET_SET_AUTO_OFF_COMMAND,
+    HEADSET_SET_MIC_VOLUME_COMMAND, HEADSET_SET_SIDETONE_COMMAND, HEADSET_STATUS_COMMAND,
+    HeadsetAudioSettings, HeadsetNotification, HeadsetPowerSettings, HeadsetStatus,
+    MAX_DIRECT_LIGHTING_KEYS, OLED_COMMAND, OLED_PIXELS_LEN, OLED_REPORT_ID, OLED_REPORT_LEN,
+    ONBOARD_LIGHTING_COMMAND, ONBOARD_LIGHTING_REPORT_LEN, decode_headset_audio,
+    decode_headset_notification, decode_headset_power, decode_headset_status,
+    encode_direct_lighting, encode_headset_audio_read, encode_headset_auto_shut_off,
+    encode_headset_mic_volume, encode_headset_power_read, encode_headset_save,
+    encode_headset_sidetone, encode_headset_status_request, encode_oled_frame,
+    encode_onboard_lighting, is_headset_audio_reply, is_headset_power_reply,
+    is_headset_status_reply,
 };

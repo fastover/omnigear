@@ -1,6 +1,6 @@
 //! What a connected device can do, as it reports it.
 
-use crate::{Dpi, Error, PollingRate, Result, SettingKind};
+use crate::{Dpi, Error, HeadsetSettingKind, PollingRate, Result, SettingKind};
 
 /// A run of evenly spaced DPI values: `from`, `from + step`, ... up to `to`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -331,6 +331,21 @@ pub struct Capabilities {
     pub oled: Option<OledSpec>,
     /// Lighting controls, or `None` if the device has no lighting control.
     pub lighting: Option<LightingCapabilities>,
+    /// Discrete maximum step for [`Level`](crate::Level) headset settings that
+    /// have fewer than 101 positions (for example `7` for 8 levels `0..=7`, or
+    /// `3` for 4 levels `0..=3`).
+    pub level_steps: Vec<(HeadsetSettingKind, u8)>,
+}
+
+impl Capabilities {
+    /// Returns the maximum discrete step of `kind`, or `None` if it uses all
+    /// `0..=100` percent positions.
+    #[must_use]
+    pub fn level_max_step(&self, kind: HeadsetSettingKind) -> Option<u8> {
+        self.level_steps
+            .iter()
+            .find_map(|&(setting, max)| (setting == kind).then_some(max))
+    }
 }
 
 #[cfg(test)]

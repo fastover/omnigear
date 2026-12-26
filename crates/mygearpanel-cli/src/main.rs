@@ -921,6 +921,7 @@ mod tests {
                         mygearpanel_core::BrightnessControl::StaticColorOnly
                     },
                 }),
+                level_steps: Vec::new(),
             })
         }
 

@@ -83,25 +83,62 @@ pub(crate) fn percent_row(
     enabled: bool,
     on_set: impl Fn(u8) -> Msg + Copy + 'static,
 ) -> Element<Msg> {
-    let set = move |percent: u8| (percent != value).then(|| on_set(percent));
-    let field = NumberField::new(u32::from(value))
+    stepped_percent_row(name, value, PERCENT_MAX, enabled, on_set)
+}
+
+/// Returns a slider with a number field for a `value` from 0 to 100 with
+/// `max_step + 1` discrete positions (`0..=max_step`), after its `name` and
+/// the unit.
+pub(crate) fn stepped_percent_row(
+    name: &str,
+    value: u8,
+    max_step: u8,
+    enabled: bool,
+    on_set: impl Fn(u8) -> Msg + Copy + 'static,
+) -> Element<Msg> {
+    let max_step = max_step.max(1);
+    let current_step = step_of_percent(value, max_step);
+    let shown = percent_of_step(current_step, max_step);
+    let set = move |step: u8| {
+        let next = percent_of_step(step.min(max_step), max_step);
+        (next != shown).then(|| on_set(next))
+    };
+    let field = NumberField::new(u32::from(shown))
         .digits(3)
         .enabled(enabled)
-        .on_commit(move |number| set(percent(number)))
+        .on_commit(move |number| set(step_of_percent(percent(number), max_step)))
         .on_step(move |steps| {
-            let next = (i32::from(value) + steps).max(0).unsigned_abs();
-            set(percent(next))
+            let next = (i32::from(current_step) + steps).clamp(0, i32::from(max_step));
+            set(u8::try_from(next).unwrap_or(max_step))
         });
+    let page = usize::from(max_step / 2).clamp(1, 10);
     let slider = Slider::new(
-        usize::from(value),
-        usize::from(PERCENT_MAX) + 1,
-        move |position| on_set(u8::try_from(position).unwrap_or(PERCENT_MAX)),
+        usize::from(current_step),
+        usize::from(max_step) + 1,
+        move |position| {
+            let step = u8::try_from(position).unwrap_or(max_step).min(max_step);
+            on_set(percent_of_step(step, max_step))
+        },
     )
+    .page(page)
     .enabled(enabled)
-    .with_field(field, |position| {
-        u32::try_from(position).unwrap_or(u32::from(PERCENT_MAX))
+    .with_field(field, move |position| {
+        let step = u8::try_from(position).unwrap_or(max_step).min(max_step);
+        u32::from(percent_of_step(step, max_step))
     });
     slider_row(&format!("{name} (%)"), slider)
+}
+
+fn step_of_percent(value: u8, max_step: u8) -> u8 {
+    let value = u16::from(value.min(PERCENT_MAX));
+    let max = u16::from(max_step);
+    u8::try_from((value * max + 50) / 100).unwrap_or(max_step)
+}
+
+fn percent_of_step(step: u8, max_step: u8) -> u8 {
+    let step = u16::from(step.min(max_step));
+    let max = u16::from(max_step);
+    u8::try_from((step * 100 + max / 2) / max).unwrap_or(PERCENT_MAX)
 }
 
 /// Returns `number` in percent, at most 100.
@@ -129,4 +166,24 @@ pub(crate) fn warning(text: &str) -> Element<Msg> {
     .spacing(Space::S)
     .align(Align::Center)
     .width(Length::Fill)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stepped_percent_moves_one_hardware_level_per_step() {
+        // 8 microphone levels (0..=7): level 4 is 57 %, one step up is level 5 (71 %).
+        let step = step_of_percent(57, 7);
+        assert_eq!(step, 4);
+        assert_eq!(percent_of_step(step + 1, 7), 71);
+        assert_eq!(percent_of_step(step - 1, 7), 43);
+
+        // 4 sidetone levels (0..=3): 0 %, 33 %, 67 %, 100 %.
+        assert_eq!(step_of_percent(0, 3), 0);
+        assert_eq!(percent_of_step(1, 3), 33);
+        assert_eq!(percent_of_step(2, 3), 67);
+        assert_eq!(percent_of_step(3, 3), 100);
+    }
 }
