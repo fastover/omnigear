@@ -461,11 +461,19 @@ Every protocol fact used by a driver is written down in
 project). See [docs/protocols/README.md](docs/protocols/README.md) for the
 template.
 
-A fact may come from three places: the USB traffic of a device we own, the
-answers of that device, and public sources (documentation, other open source
-projects). Never take one from the vendor application itself: do not
-decompile it, and do not use its log files, configuration or other files.
+A fact may come from the USB traffic of a device we own, the answers of that
+device, and public sources (documentation, other open source projects).
 Recording the USB traffic while the vendor application runs is fine.
+
+Whether the vendor application or web configurator itself may be read depends on
+its license. Read that first, and write what it says into the protocol notes:
+
+- **It forbids analysis**: do not. Only our own measurements and the public sources
+  above count.
+- **It does not forbid it**: read to understand the protocol. Take plain facts
+  only, never code, tables or graphics.
+
+Either way, confirm every fact on the real device before a driver uses it.
 
 ## Licensing and other projects
 
