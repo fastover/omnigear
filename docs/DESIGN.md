@@ -153,9 +153,12 @@ trimmed with an ellipsis (`Canvas::text_trimmed`); everything else wraps.
 - **A small screen** on a device is a dark shape with its name on the drawing of the
   device, where its picture would be too small to read. Its own tab starts with
   the picture that the app drew last, and is dark when the app draws nothing on it.
-- **Movement** is only for what moves on the device too (a lighting effect on
-  the drawing), never decoration. It stops when the page is not in view or the
-  window is not active, and stands still when Windows shows no animations.
+- **Movement** is for what moves on the device too (a lighting effect on the
+  drawing), and for a short answer to what the user just did: at most 400 ms,
+  a replay the user asked for at most 1.5 s, and no timer runs afterwards.
+  Never decoration that runs on its own. All of it stops when the page is not
+  in view or the window is not active, and there is none when Windows shows no
+  animations.
 - **Explanations** are hidden: a card shows its name and its controls, and
   a help button beside the name (`Card::help`) opens the text in a popup, so
   nothing on the page moves. One is open at a time; a click elsewhere, Escape,
