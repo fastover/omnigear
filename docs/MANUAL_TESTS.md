@@ -405,9 +405,10 @@ still to be done by hand.
     the headset switched off, start MyGearPanel: the headset appears in the
     sidebar as not connected, with no battery level. Switch the headset on: it
     turns connected and shows its battery level, taskbar widget, and its
-    onboard Microphone and Device settings. Change microphone sensitivity,
-    microphone monitoring (sidetone), and auto shut-off: each change takes
-    effect and stays after switching the headset off and back on. Plug the
+    onboard Sound, Microphone and Device settings. Change volume limiter,
+    microphone sensitivity, microphone monitoring (sidetone), auto shut-off,
+    mute light brightness, Bluetooth on power-up and Bluetooth call audio: each
+    change takes effect and stays after switching the headset off and back on. Plug the
     USB-C charging cable in and out: the charging state updates live. With the
     headset on and untouched, MyGearPanel stays at 0 % CPU.
 
@@ -463,4 +464,4 @@ owner's desktop with a real mouse. "Not yet run" marks what is left.
 | 41 Maximized window | owner, 2026-12-26: the maximized window looks good; the other steps: not yet run |
 | 42 Locked desktop with the Corsair K100 RGB | not yet run |
 | 43 Battery history | not yet run |
-| 44 SteelSeries Arctis Nova 7 Wireless | contributor's desktop (`1038:22A1`), 2026-12-26: OK, live connection state, battery, microphone sensitivity/monitoring, and auto shut-off verified |
+| 44 SteelSeries Arctis Nova 7 Wireless | contributor's desktop (`1038:22A1`), 2026-12-26: OK, live connection state, battery, volume limiter, microphone sensitivity/monitoring, auto shut-off, mute light (Off/Low/Medium/High), Bluetooth on power-up and call attenuation verified |

@@ -382,3 +382,21 @@ auto-off Never (`0xA3 0x00`) with `0x09` from MyGearPanel:
 > a0
 < a0 00 03 01 00 ff
 ```
+
+Direct write-and-readback verification on `MI_03` (`0xB2 0x01` immediate
+readback, restore `0xB2 0x00`, and `0xAE 0x00` mute LED off):
+
+```text
+> b2 01
+> 09
+> b0
+< b0 03 5d 03 64 64 00 01 00
+> b2 00
+> 09
+> b0
+< b0 03 5d 03 64 64 00 00 00
+> ae 00
+> 09
+> a0
+< a0 14 00 01 00 ff
+```

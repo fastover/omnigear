@@ -5,18 +5,18 @@
 //! that was not read yet (the headset is off) is left out.
 
 use mygearpanel_core::{
-    AutoShutOff, ButtonFunction, Capabilities, Equalizer, Gain, GamePreset, HeadsetSetting,
-    HeadsetSettingKind, HearingBoostMode, HubLight, Level, MicPreset, Setting, SettingKind,
-    WheelFunction,
+    AutoShutOff, BluetoothCallAttenuation, ButtonFunction, Capabilities, Equalizer, Gain,
+    GamePreset, HeadsetSetting, HeadsetSettingKind, HearingBoostMode, HubLight, Level, MicPreset,
+    MuteLedBrightness, Setting, SettingKind, WheelFunction,
 };
 use mygearpanel_i18n::Strings;
 use mygearpanel_ui::Element;
-use mygearpanel_ui::theme::Glyph;
-use mygearpanel_ui::widget::{self, Badge, Card, Choices, Switch};
+use mygearpanel_ui::theme::{Glyph, TextRole};
+use mygearpanel_ui::widget::{self, Badge, Card, Choices, Label, Switch};
 
 use crate::app::{DeviceTab, HelpTopic, Msg};
 use crate::devices::DeviceView;
-use crate::setting_rows::{device_page, percent_row, stepped_percent_row, with_help};
+use crate::setting_rows::{device_page, named_row, percent_row, stepped_percent_row, with_help};
 use crate::settings_store::DeviceKey;
 
 /// Which quiet game sounds are amplified, in the order shown.
@@ -76,6 +76,24 @@ const AUTO_SHUT_OFFS: [AutoShutOff; 5] = [
     AutoShutOff::After30Minutes,
 ];
 
+/// Four discrete levels of mic monitoring (Off, Low, Medium, High).
+const MIC_MONITORING_LEVELS: [u8; 4] = [0, 33, 67, 100];
+
+/// Brightness levels of the microphone mute light, in the order shown.
+const MUTE_LED_LEVELS: [MuteLedBrightness; 4] = [
+    MuteLedBrightness::Off,
+    MuteLedBrightness::Low,
+    MuteLedBrightness::Medium,
+    MuteLedBrightness::High,
+];
+
+/// Game audio behaviour during Bluetooth voice calls, in the order shown.
+const BLUETOOTH_CALL_ATTENUATIONS: [BluetoothCallAttenuation; 3] = [
+    BluetoothCallAttenuation::DoNothing,
+    BluetoothCallAttenuation::Lower12Db,
+    BluetoothCallAttenuation::MuteGame,
+];
+
 /// Returns the tabs of the headset `view`: those with a setting it supports.
 pub(crate) fn tabs(view: &DeviceView) -> impl Iterator<Item = DeviceTab> {
     [
@@ -103,6 +121,7 @@ const fn tab_of(kind: HeadsetSettingKind) -> DeviceTab {
         | Kind::HearingBoost
         | Kind::HearingBoostMode
         | Kind::HearingBoostLevel
+        | Kind::VolumeLimiter
         | Kind::GamePreset
         | Kind::EqualizerBand(Equalizer::Game, _) => DeviceTab::Sound,
         Kind::MicMuted
@@ -113,7 +132,12 @@ const fn tab_of(kind: HeadsetSettingKind) -> DeviceTab {
         | Kind::MicPreset
         | Kind::EqualizerBand(Equalizer::Mic, _) => DeviceTab::Microphone,
         Kind::Wheel | Kind::Button => DeviceTab::Controls,
-        Kind::AutoShutOff | Kind::WakeOnMotion | Kind::HubLight(_) => DeviceTab::Device,
+        Kind::AutoShutOff
+        | Kind::WakeOnMotion
+        | Kind::HubLight(_)
+        | Kind::MuteLedBrightness
+        | Kind::BluetoothOnPowerUp
+        | Kind::BluetoothCallAttenuation => DeviceTab::Device,
     }
 }
 
@@ -169,6 +193,7 @@ pub(crate) fn tab(
         DeviceTab::Sound => vec![
             page.noise_cancellation(),
             page.hearing_boost(),
+            page.volume_limiter(),
             page.equalizer(Equalizer::Game),
         ],
         DeviceTab::Microphone => vec![
@@ -177,7 +202,12 @@ pub(crate) fn tab(
             page.equalizer(Equalizer::Mic),
         ],
         DeviceTab::Controls => vec![page.wheel(), page.button()],
-        DeviceTab::Device => vec![page.power(), page.hub_lights()],
+        DeviceTab::Device => vec![
+            page.power(),
+            page.mute_led(),
+            page.bluetooth(),
+            page.hub_lights(),
+        ],
         DeviceTab::Sensor
         | DeviceTab::Lighting
         | DeviceTab::Keys
@@ -353,12 +383,32 @@ impl Page<'_> {
             ));
         }
         if let Some(level) = monitoring {
-            card = card.child(self.level(
-                strings.mic_monitoring,
-                level,
-                true,
-                HeadsetSetting::MicMonitoring,
-            ));
+            if self
+                .capabilities
+                .level_max_step(HeadsetSettingKind::MicMonitoring)
+                == Some(3)
+            {
+                let step = usize::from(((u16::from(level.get()) * 3 + 50) / 100).min(3));
+                let current = MIC_MONITORING_LEVELS[step];
+                let label = |percent| match percent {
+                    0 => strings.mic_monitoring_off,
+                    33 => strings.mic_monitoring_low,
+                    67 => strings.mic_monitoring_medium,
+                    _ => strings.mic_monitoring_high,
+                };
+                let choices =
+                    self.choices(&MIC_MONITORING_LEVELS, current, true, label, |percent| {
+                        HeadsetSetting::MicMonitoring(Level::new(percent).unwrap_or(Level::ZERO))
+                    });
+                card = card.child(named_row(strings.mic_monitoring, choices.into()));
+            } else {
+                card = card.child(self.level(
+                    strings.mic_monitoring,
+                    level,
+                    true,
+                    HeadsetSetting::MicMonitoring,
+                ));
+            }
             let hint = strings.mic_monitoring_hint;
             card = with_help(card, HelpTopic::Microphone, hint, self.help);
         }
@@ -586,6 +636,84 @@ impl Page<'_> {
         }
         found.then(|| card.into())
     }
+
+    fn volume_limiter(&self) -> Option<Element<Msg>> {
+        let on = self.find(|setting| match setting {
+            HeadsetSetting::VolumeLimiter(on) => Some(on),
+            _ => None,
+        })?;
+        Some(
+            Card::new()
+                .switch(self.switch(
+                    self.strings.volume_limiter,
+                    on,
+                    HeadsetSetting::VolumeLimiter,
+                ))
+                .into(),
+        )
+    }
+
+    fn mute_led(&self) -> Option<Element<Msg>> {
+        let strings = self.strings;
+        let current = self.find(|setting| match setting {
+            HeadsetSetting::MuteLedBrightness(level) => Some(level),
+            _ => None,
+        })?;
+        let label = |level| match level {
+            MuteLedBrightness::Off => strings.mute_led_off,
+            MuteLedBrightness::Low => strings.mute_led_low,
+            MuteLedBrightness::Medium => strings.mute_led_medium,
+            MuteLedBrightness::High => strings.mute_led_high,
+        };
+        let choices = self.choices(
+            &MUTE_LED_LEVELS,
+            current,
+            true,
+            label,
+            HeadsetSetting::MuteLedBrightness,
+        );
+        Some(Card::new().title(strings.mute_led).child(choices).into())
+    }
+
+    fn bluetooth(&self) -> Option<Element<Msg>> {
+        let strings = self.strings;
+        let on_power_up = self.find(|setting| match setting {
+            HeadsetSetting::BluetoothOnPowerUp(on) => Some(on),
+            _ => None,
+        });
+        let attenuation = self.find(|setting| match setting {
+            HeadsetSetting::BluetoothCallAttenuation(mode) => Some(mode),
+            _ => None,
+        });
+        if on_power_up.is_none() && attenuation.is_none() {
+            return None;
+        }
+        let mut card = Card::new().title(strings.bluetooth);
+        if let Some(on) = on_power_up {
+            card = card.child(self.switch(
+                strings.bluetooth_on_power_up,
+                on,
+                HeadsetSetting::BluetoothOnPowerUp,
+            ));
+        }
+        if let Some(mode) = attenuation {
+            let label = |mode| match mode {
+                BluetoothCallAttenuation::DoNothing => strings.bluetooth_call_do_nothing,
+                BluetoothCallAttenuation::Lower12Db => strings.bluetooth_call_lower_12db,
+                BluetoothCallAttenuation::MuteGame => strings.bluetooth_call_mute_game,
+            };
+            card = card
+                .child(Label::new(strings.bluetooth_call_audio).role(TextRole::Caption))
+                .child(self.choices(
+                    &BLUETOOTH_CALL_ATTENUATIONS,
+                    mode,
+                    true,
+                    label,
+                    HeadsetSetting::BluetoothCallAttenuation,
+                ));
+        }
+        Some(card.into())
+    }
 }
 
 /// Returns `presets`, and `custom` after them while it is the `current` one:
@@ -622,5 +750,9 @@ pub(crate) const fn failure_name(kind: HeadsetSettingKind, strings: &Strings) ->
         Kind::Button => strings.setting_button,
         Kind::GamePreset | Kind::MicPreset | Kind::EqualizerBand(..) => strings.setting_equalizer,
         Kind::HubLight(_) => strings.setting_hub_lights,
+        Kind::VolumeLimiter => strings.setting_volume_limiter,
+        Kind::MuteLedBrightness => strings.setting_mute_led,
+        Kind::BluetoothOnPowerUp => strings.setting_bluetooth_on_power_up,
+        Kind::BluetoothCallAttenuation => strings.setting_bluetooth_call_attenuation,
     }
 }

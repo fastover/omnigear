@@ -13,11 +13,14 @@ use mygearpanel_core::{
 
 use crate::models::{KeyIdRange, Model};
 use crate::protocol::{
-    HEADSET_REPORT_LEN, HeadsetAudioSettings, HeadsetNotification, HeadsetPowerSettings,
-    HeadsetStatus, OLED_PIXELS_LEN, decode_headset_audio, decode_headset_notification,
-    decode_headset_power, decode_headset_status, encode_direct_lighting, encode_headset_audio_read,
-    encode_headset_auto_shut_off, encode_headset_mic_volume, encode_headset_power_read,
-    encode_headset_save, encode_headset_sidetone, encode_headset_status_request, encode_oled_frame,
+    HEADSET_REPORT_LEN, HeadsetAudioSettings, HeadsetBluetoothSettings, HeadsetNotification,
+    HeadsetPowerSettings, HeadsetStatus, OLED_PIXELS_LEN, decode_headset_audio,
+    decode_headset_bluetooth, decode_headset_notification, decode_headset_power,
+    decode_headset_status, encode_direct_lighting, encode_headset_audio_read,
+    encode_headset_auto_shut_off, encode_headset_bluetooth_call_attenuation,
+    encode_headset_bluetooth_on_power_up, encode_headset_mic_volume, encode_headset_mute_led,
+    encode_headset_power_read, encode_headset_save, encode_headset_sidetone,
+    encode_headset_status_request, encode_headset_volume_limiter, encode_oled_frame,
     encode_onboard_lighting, is_headset_audio_reply, is_headset_power_reply,
     is_headset_status_reply,
 };
@@ -30,9 +33,13 @@ const MAX_NOTES: usize = 32;
 
 /// Settings supported by [`SteelSeriesHeadset`].
 const HEADSET_SETTINGS: &[SettingKind] = &[
+    SettingKind::Headset(HeadsetSettingKind::VolumeLimiter),
     SettingKind::Headset(HeadsetSettingKind::MicSensitivity),
     SettingKind::Headset(HeadsetSettingKind::MicMonitoring),
     SettingKind::Headset(HeadsetSettingKind::AutoShutOff),
+    SettingKind::Headset(HeadsetSettingKind::MuteLedBrightness),
+    SettingKind::Headset(HeadsetSettingKind::BluetoothOnPowerUp),
+    SettingKind::Headset(HeadsetSettingKind::BluetoothCallAttenuation),
 ];
 
 /// A connected SteelSeries Apex keyboard.
@@ -314,6 +321,13 @@ impl<T: Transport> SteelSeriesHeadset<T> {
         decode_headset_status(&buf[..len])
     }
 
+    /// Sends `0xB0` and decodes the current Bluetooth settings.
+    fn query_bluetooth(&mut self) -> Result<HeadsetBluetoothSettings> {
+        let request = encode_headset_status_request();
+        let (buf, len) = self.query_reply(&request, is_headset_status_reply)?;
+        decode_headset_bluetooth(&buf[..len])
+    }
+
     /// Sends `0x20` and decodes the current microphone settings.
     fn query_audio(&mut self) -> Result<HeadsetAudioSettings> {
         let request = encode_headset_audio_read();
@@ -407,6 +421,9 @@ impl<T: Transport> Device for SteelSeriesHeadset<T> {
 
     fn apply(&mut self, setting: Setting) -> Result<()> {
         let report = match setting {
+            Setting::Headset(HeadsetSetting::VolumeLimiter(enabled)) => {
+                encode_headset_volume_limiter(enabled)
+            }
             Setting::Headset(HeadsetSetting::MicSensitivity(level)) => {
                 encode_headset_mic_volume(level)
             }
@@ -415,6 +432,15 @@ impl<T: Transport> Device for SteelSeriesHeadset<T> {
             }
             Setting::Headset(HeadsetSetting::AutoShutOff(after)) => {
                 encode_headset_auto_shut_off(after)
+            }
+            Setting::Headset(HeadsetSetting::MuteLedBrightness(level)) => {
+                encode_headset_mute_led(level)
+            }
+            Setting::Headset(HeadsetSetting::BluetoothOnPowerUp(enabled)) => {
+                encode_headset_bluetooth_on_power_up(enabled)
+            }
+            Setting::Headset(HeadsetSetting::BluetoothCallAttenuation(mode)) => {
+                encode_headset_bluetooth_call_attenuation(mode)
             }
             _ => return Err(Error::UnsupportedSetting(setting.kind())),
         };
@@ -458,6 +484,12 @@ impl<T: Transport> Device for SteelSeriesHeadset<T> {
             return Ok(None);
         }
         match kind {
+            SettingKind::Headset(HeadsetSettingKind::VolumeLimiter) => {
+                let audio = self.query_audio()?;
+                Ok(Some(Setting::Headset(HeadsetSetting::VolumeLimiter(
+                    audio.volume_limiter,
+                ))))
+            }
             SettingKind::Headset(HeadsetSettingKind::MicSensitivity) => {
                 let audio = self.query_audio()?;
                 Ok(Some(Setting::Headset(HeadsetSetting::MicSensitivity(
@@ -475,6 +507,24 @@ impl<T: Transport> Device for SteelSeriesHeadset<T> {
                 Ok(Some(Setting::Headset(HeadsetSetting::AutoShutOff(
                     power.auto_shut_off,
                 ))))
+            }
+            SettingKind::Headset(HeadsetSettingKind::MuteLedBrightness) => {
+                let power = self.query_power()?;
+                Ok(Some(Setting::Headset(HeadsetSetting::MuteLedBrightness(
+                    power.mute_led,
+                ))))
+            }
+            SettingKind::Headset(HeadsetSettingKind::BluetoothOnPowerUp) => {
+                let bluetooth = self.query_bluetooth()?;
+                Ok(Some(Setting::Headset(HeadsetSetting::BluetoothOnPowerUp(
+                    bluetooth.on_power_up,
+                ))))
+            }
+            SettingKind::Headset(HeadsetSettingKind::BluetoothCallAttenuation) => {
+                let bluetooth = self.query_bluetooth()?;
+                Ok(Some(Setting::Headset(
+                    HeadsetSetting::BluetoothCallAttenuation(bluetooth.call_attenuation),
+                )))
             }
             _ => Err(Error::UnsupportedSetting(kind)),
         }

@@ -41,8 +41,9 @@ pub use control::{ComputerControl, InputEvent, LightFrame, PartId, Shortcut};
 pub use device::{Connection, Device, DeviceEvent, DeviceInfo, DeviceKind};
 pub use error::{Error, Result};
 pub use headset::{
-    AutoShutOff, Band, ButtonFunction, Equalizer, Gain, GamePreset, HeadsetSetting,
-    HeadsetSettingKind, HearingBoostMode, HubLight, Level, MicPreset, WheelFunction,
+    AutoShutOff, Band, BluetoothCallAttenuation, ButtonFunction, Equalizer, Gain, GamePreset,
+    HeadsetSetting, HeadsetSettingKind, HearingBoostMode, HubLight, Level, MicPreset,
+    MuteLedBrightness, WheelFunction,
 };
 pub use keyboard::{
     FullSizeKeys, KeyboardLayout, KeyboardPart, PartKind, PartLabel, PartName, Place,

@@ -1,6 +1,9 @@
 //! Pure functions that build and parse SteelSeries HID reports.
 
-use mygearpanel_core::{AutoShutOff, Battery, Brightness, Error, Level, Result, RgbColor};
+use mygearpanel_core::{
+    AutoShutOff, Battery, BluetoothCallAttenuation, Brightness, Error, Level, MuteLedBrightness,
+    Result, RgbColor,
+};
 
 use crate::models::KeyIdRange;
 
@@ -55,6 +58,18 @@ pub const HEADSET_SET_SIDETONE_COMMAND: u8 = 0x39;
 /// Command byte for setting Arctis Nova 7 auto-off timer in minutes (`MI_03`).
 pub const HEADSET_SET_AUTO_OFF_COMMAND: u8 = 0xA3;
 
+/// Command byte for setting Arctis Nova 7 volume limiter (`0|1`, `MI_03`).
+pub const HEADSET_SET_VOLUME_LIMITER_COMMAND: u8 = 0x3A;
+
+/// Command byte for setting Arctis Nova 7 mute LED brightness (`0..=3`, `MI_03`).
+pub const HEADSET_SET_MUTE_LED_COMMAND: u8 = 0xAE;
+
+/// Command byte for setting Arctis Nova 7 Bluetooth default on power-up (`0|1`, `MI_03`).
+pub const HEADSET_SET_BT_ON_POWER_UP_COMMAND: u8 = 0xB2;
+
+/// Command byte for setting Arctis Nova 7 Bluetooth call attenuation (`0..=2`, `MI_03`).
+pub const HEADSET_SET_BT_CALL_ATTENUATION_COMMAND: u8 = 0xB3;
+
 /// Command byte sent after setting writes to persist them to onboard memory (`MI_03`).
 pub const HEADSET_SAVE_COMMAND: u8 = 0x09;
 
@@ -81,13 +96,26 @@ pub struct HeadsetAudioSettings {
     pub mic_sensitivity: Level,
     /// Microphone monitoring / sidetone (`0x20` byte `[2]`, scaled from `0..=3`).
     pub mic_monitoring: Level,
+    /// Volume limiter (`0x20` byte `[3]`, `0` off / `1` on).
+    pub volume_limiter: bool,
 }
 
-/// Decoded power settings from an Arctis Nova 7 `0xA0` reply.
+/// Decoded power and mute LED settings from an Arctis Nova 7 `0xA0` reply.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeadsetPowerSettings {
     /// Auto shut-off timer (`0xA0` byte `[1]`, in minutes).
     pub auto_shut_off: AutoShutOff,
+    /// Mute LED brightness (`0xA0` byte `[2]`, `0..=3`).
+    pub mute_led: MuteLedBrightness,
+}
+
+/// Decoded Bluetooth settings from an Arctis Nova 7 `0xB0` status reply.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeadsetBluetoothSettings {
+    /// Bluetooth default on power-up (`0xB0` byte `[7]`, `0` off / `1` on).
+    pub on_power_up: bool,
+    /// Game audio attenuation during Bluetooth calls (`0xB0` byte `[8]`, `0..=2`).
+    pub call_attenuation: BluetoothCallAttenuation,
 }
 
 /// Decoded answer to a headset status query (`0xB0`).
@@ -309,22 +337,23 @@ pub fn is_headset_audio_reply(report: &[u8]) -> bool {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Protocol`] if the report is shorter than 4 bytes, does not
-/// start with `00 20`, or has out-of-range microphone volume (`> 7`) or
-/// sidetone (`> 3`) values.
-// [0] report id 0x00  [1] command 0x20  [2] mic volume 0..=7  [3] sidetone 0..=3  [4] volume limiter  [...]
+/// Returns [`Error::Protocol`] if the report is shorter than 5 bytes, does not
+/// start with `00 20`, or has out-of-range microphone volume (`> 7`),
+/// sidetone (`> 3`), or volume limiter (`> 1`) values.
+// [0] report id 0x00  [1] command 0x20  [2] mic volume 0..=7  [3] sidetone 0..=3  [4] volume limiter 0|1  [...]
 pub fn decode_headset_audio(report: &[u8]) -> Result<HeadsetAudioSettings> {
-    if report.len() < 4 || !is_headset_audio_reply(report) {
+    if report.len() < 5 || !is_headset_audio_reply(report) {
         return Err(Error::Protocol {
             message: format!(
                 "invalid headset audio reply (len={}, head={:02x?})",
                 report.len(),
-                &report[..report.len().min(4)]
+                &report[..report.len().min(5)]
             ),
         });
     }
     let raw_mic = report[2];
     let raw_sidetone = report[3];
+    let raw_limiter = report[4];
     if raw_mic > HEADSET_MAX_MIC_VOLUME {
         return Err(Error::Protocol {
             message: format!("headset mic volume {raw_mic} exceeds {HEADSET_MAX_MIC_VOLUME}"),
@@ -335,9 +364,19 @@ pub fn decode_headset_audio(report: &[u8]) -> Result<HeadsetAudioSettings> {
             message: format!("headset sidetone {raw_sidetone} exceeds {HEADSET_MAX_SIDETONE}"),
         });
     }
+    let volume_limiter = match raw_limiter {
+        0 => false,
+        1 => true,
+        other => {
+            return Err(Error::Protocol {
+                message: format!("unknown headset volume limiter byte 0x{other:02x}"),
+            });
+        }
+    };
     Ok(HeadsetAudioSettings {
         mic_sensitivity: scale_to_level(raw_mic, HEADSET_MAX_MIC_VOLUME),
         mic_monitoring: scale_to_level(raw_sidetone, HEADSET_MAX_SIDETONE),
+        volume_limiter,
     })
 }
 
@@ -359,11 +398,11 @@ pub fn is_headset_power_reply(report: &[u8]) -> bool {
 ///
 /// # Errors
 ///
-/// Returns [`Error::Protocol`] if the report is shorter than 3 bytes or does
-/// not start with `00 a0`.
-// [0] report id 0x00  [1] command 0xA0  [2] auto-off minutes  [3] mute LED  [...]
+/// Returns [`Error::Protocol`] if the report is shorter than 4 bytes, does not
+/// start with `00 a0`, or has an unknown mute LED brightness byte (`> 3`).
+// [0] report id 0x00  [1] command 0xA0  [2] auto-off minutes  [3] mute LED 0..=3  [...]
 pub fn decode_headset_power(report: &[u8]) -> Result<HeadsetPowerSettings> {
-    if report.len() < 3 || !is_headset_power_reply(report) {
+    if report.len() < 4 || !is_headset_power_reply(report) {
         return Err(Error::Protocol {
             message: format!(
                 "invalid headset power reply (len={}, head={:02x?})",
@@ -372,8 +411,63 @@ pub fn decode_headset_power(report: &[u8]) -> Result<HeadsetPowerSettings> {
             ),
         });
     }
+    let mute_led = match report[3] {
+        0 => MuteLedBrightness::Off,
+        1 => MuteLedBrightness::Low,
+        2 => MuteLedBrightness::Medium,
+        3 => MuteLedBrightness::High,
+        other => {
+            return Err(Error::Protocol {
+                message: format!("unknown headset mute LED brightness byte 0x{other:02x}"),
+            });
+        }
+    };
     Ok(HeadsetPowerSettings {
         auto_shut_off: AutoShutOff::from_minutes(report[2]),
+        mute_led,
+    })
+}
+
+/// Parses Bluetooth settings from a connected `0xB0` status reply read from Windows HID (`MI_03`).
+///
+/// # Errors
+///
+/// Returns [`Error::Protocol`] if the report is shorter than 10 bytes, does not
+/// start with `00 b0 03`, or has unknown Bluetooth setting bytes.
+// [0] report id 0x00  [1] command 0xB0  [2] link 0x03  [3..8] status  [8] BT on power-up 0|1  [9] BT call attenuation 0..=2  [...]
+pub fn decode_headset_bluetooth(report: &[u8]) -> Result<HeadsetBluetoothSettings> {
+    if report.len() < 10 || !is_headset_status_reply(report) || report[2] != HEADSET_LINK_CONNECTED
+    {
+        return Err(Error::Protocol {
+            message: format!(
+                "invalid headset bluetooth status reply (len={}, head={:02x?})",
+                report.len(),
+                &report[..report.len().min(10)]
+            ),
+        });
+    }
+    let on_power_up = match report[8] {
+        0 => false,
+        1 => true,
+        other => {
+            return Err(Error::Protocol {
+                message: format!("unknown headset Bluetooth default byte 0x{other:02x}"),
+            });
+        }
+    };
+    let call_attenuation = match report[9] {
+        0 => BluetoothCallAttenuation::DoNothing,
+        1 => BluetoothCallAttenuation::Lower12Db,
+        2 => BluetoothCallAttenuation::MuteGame,
+        other => {
+            return Err(Error::Protocol {
+                message: format!("unknown headset Bluetooth call attenuation byte 0x{other:02x}"),
+            });
+        }
+    };
+    Ok(HeadsetBluetoothSettings {
+        on_power_up,
+        call_attenuation,
     })
 }
 
@@ -402,6 +496,47 @@ pub fn encode_headset_sidetone(level: Level) -> [u8; HEADSET_REPORT_LEN] {
 #[must_use]
 pub fn encode_headset_auto_shut_off(after: AutoShutOff) -> [u8; HEADSET_REPORT_LEN] {
     encode_headset_command(HEADSET_SET_AUTO_OFF_COMMAND, Some(after.minutes()))
+}
+
+/// Builds the 65-byte volume limiter write report (`0x3A`, `0` off / `1` on) for `MI_03`.
+// [0] report id 0x00  [1] command 0x3A  [2] enabled 0|1  [3..65] 0x00
+#[must_use]
+pub fn encode_headset_volume_limiter(enabled: bool) -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(HEADSET_SET_VOLUME_LIMITER_COMMAND, Some(u8::from(enabled)))
+}
+
+/// Builds the 65-byte mute LED brightness write report (`0xAE`, `0..=3`) for `MI_03`.
+// [0] report id 0x00  [1] command 0xAE  [2] brightness 0..=3  [3..65] 0x00
+#[must_use]
+pub fn encode_headset_mute_led(brightness: MuteLedBrightness) -> [u8; HEADSET_REPORT_LEN] {
+    let level = match brightness {
+        MuteLedBrightness::Off => 0,
+        MuteLedBrightness::Low => 1,
+        MuteLedBrightness::Medium => 2,
+        MuteLedBrightness::High => 3,
+    };
+    encode_headset_command(HEADSET_SET_MUTE_LED_COMMAND, Some(level))
+}
+
+/// Builds the 65-byte Bluetooth default on power-up write report (`0xB2`, `0|1`) for `MI_03`.
+// [0] report id 0x00  [1] command 0xB2  [2] enabled 0|1  [3..65] 0x00
+#[must_use]
+pub fn encode_headset_bluetooth_on_power_up(enabled: bool) -> [u8; HEADSET_REPORT_LEN] {
+    encode_headset_command(HEADSET_SET_BT_ON_POWER_UP_COMMAND, Some(u8::from(enabled)))
+}
+
+/// Builds the 65-byte Bluetooth call attenuation write report (`0xB3`, `0..=2`) for `MI_03`.
+// [0] report id 0x00  [1] command 0xB3  [2] mode 0..=2  [3..65] 0x00
+#[must_use]
+pub fn encode_headset_bluetooth_call_attenuation(
+    mode: BluetoothCallAttenuation,
+) -> [u8; HEADSET_REPORT_LEN] {
+    let raw = match mode {
+        BluetoothCallAttenuation::DoNothing => 0,
+        BluetoothCallAttenuation::Lower12Db => 1,
+        BluetoothCallAttenuation::MuteGame => 2,
+    };
+    encode_headset_command(HEADSET_SET_BT_CALL_ATTENUATION_COMMAND, Some(raw))
 }
 
 /// Builds the 65-byte save report (`0x09`) that persists setting changes to onboard memory.
@@ -717,16 +852,28 @@ mod tests {
             HeadsetAudioSettings {
                 mic_sensitivity: Level::new(100).unwrap(),
                 mic_monitoring: Level::new(0).unwrap(),
+                volume_limiter: true,
             }
         );
 
         // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Persistence test
+        let low_sidetone = [0x00, 0x20, 0x07, 0x01, 0x01];
+        assert_eq!(
+            decode_headset_audio(&low_sidetone).unwrap(),
+            HeadsetAudioSettings {
+                mic_sensitivity: Level::new(100).unwrap(),
+                mic_monitoring: Level::new(33).unwrap(),
+                volume_limiter: true,
+            }
+        );
+
         let mid = [0x00, 0x20, 0x04, 0x02, 0x00];
         assert_eq!(
             decode_headset_audio(&mid).unwrap(),
             HeadsetAudioSettings {
                 mic_sensitivity: Level::new(57).unwrap(),
                 mic_monitoring: Level::new(67).unwrap(),
+                volume_limiter: false,
             }
         );
     }
@@ -734,19 +881,23 @@ mod tests {
     #[test]
     fn decode_headset_audio_rejects_invalid_reports() {
         assert!(matches!(
-            decode_headset_audio(&[0x00, 0x20, 0x07]),
+            decode_headset_audio(&[0x00, 0x20, 0x07, 0x00]),
             Err(Error::Protocol { .. })
         ));
         assert!(matches!(
-            decode_headset_audio(&[0x00, 0xB0, 0x03, 0x30]),
+            decode_headset_audio(&[0x00, 0xB0, 0x03, 0x30, 0x03]),
             Err(Error::Protocol { .. })
         ));
         assert!(matches!(
-            decode_headset_audio(&[0x00, 0x20, 0x08, 0x00]),
+            decode_headset_audio(&[0x00, 0x20, 0x08, 0x00, 0x01]),
             Err(Error::Protocol { .. })
         ));
         assert!(matches!(
-            decode_headset_audio(&[0x00, 0x20, 0x07, 0x04]),
+            decode_headset_audio(&[0x00, 0x20, 0x07, 0x04, 0x01]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_audio(&[0x00, 0x20, 0x07, 0x00, 0x02]),
             Err(Error::Protocol { .. })
         ));
     }
@@ -758,44 +909,95 @@ mod tests {
             decode_headset_power(&[0x00, 0xA0, 0x1E, 0x02, 0x01, 0x00, 0xFF]).unwrap(),
             HeadsetPowerSettings {
                 auto_shut_off: AutoShutOff::After30Minutes,
+                mute_led: MuteLedBrightness::Medium,
             }
         );
         assert_eq!(
-            decode_headset_power(&[0x00, 0xA0, 0x00, 0x02]).unwrap(),
+            decode_headset_power(&[0x00, 0xA0, 0x00, 0x00]).unwrap(),
             HeadsetPowerSettings {
                 auto_shut_off: AutoShutOff::Never,
+                mute_led: MuteLedBrightness::Off,
             }
         );
         assert_eq!(
-            decode_headset_power(&[0x00, 0xA0, 0x05, 0x02]).unwrap(),
+            decode_headset_power(&[0x00, 0xA0, 0x05, 0x01]).unwrap(),
             HeadsetPowerSettings {
                 auto_shut_off: AutoShutOff::After5Minutes,
+                mute_led: MuteLedBrightness::Low,
             }
         );
         assert_eq!(
             decode_headset_power(&[0x00, 0xA0, 0x0A, 0x02]).unwrap(),
             HeadsetPowerSettings {
                 auto_shut_off: AutoShutOff::After10Minutes,
+                mute_led: MuteLedBrightness::Medium,
             }
         );
         assert_eq!(
             decode_headset_power(&[0x00, 0xA0, 0x0F, 0x03]).unwrap(),
             HeadsetPowerSettings {
                 auto_shut_off: AutoShutOff::Other(15),
+                mute_led: MuteLedBrightness::High,
             }
         );
         assert_eq!(
             decode_headset_power(&[0x00, 0xA0, 0x3C, 0x02]).unwrap(),
             HeadsetPowerSettings {
                 auto_shut_off: AutoShutOff::Other(60),
+                mute_led: MuteLedBrightness::Medium,
             }
         );
         assert!(matches!(
-            decode_headset_power(&[0x00, 0xA0]),
+            decode_headset_power(&[0x00, 0xA0, 0x1E]),
             Err(Error::Protocol { .. })
         ));
         assert!(matches!(
-            decode_headset_power(&[0x00, 0x20, 0x07]),
+            decode_headset_power(&[0x00, 0x20, 0x07, 0x00]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_power(&[0x00, 0xA0, 0x1E, 0x04]),
+            Err(Error::Protocol { .. })
+        ));
+    }
+
+    #[test]
+    fn decode_headset_bluetooth_matches_captured_status_replies() {
+        // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Startup readback, Status (b0)
+        assert_eq!(
+            decode_headset_bluetooth(&[0x00, 0xB0, 0x03, 0x64, 0x03, 0x64, 0x64, 0x00, 0x00, 0x00])
+                .unwrap(),
+            HeadsetBluetoothSettings {
+                on_power_up: false,
+                call_attenuation: BluetoothCallAttenuation::DoNothing,
+            }
+        );
+        assert_eq!(
+            decode_headset_bluetooth(&[0x00, 0xB0, 0x03, 0x64, 0x03, 0x64, 0x64, 0x02, 0x01, 0x01])
+                .unwrap(),
+            HeadsetBluetoothSettings {
+                on_power_up: true,
+                call_attenuation: BluetoothCallAttenuation::Lower12Db,
+            }
+        );
+        assert_eq!(
+            decode_headset_bluetooth(&[0x00, 0xB0, 0x03, 0x64, 0x03, 0x64, 0x64, 0x00, 0x00, 0x02])
+                .unwrap(),
+            HeadsetBluetoothSettings {
+                on_power_up: false,
+                call_attenuation: BluetoothCallAttenuation::MuteGame,
+            }
+        );
+        assert!(matches!(
+            decode_headset_bluetooth(&[0x00, 0xB0, 0x02, 0x64, 0x03, 0x64, 0x64, 0x00, 0x01, 0x01]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_bluetooth(&[0x00, 0xB0, 0x03, 0x64, 0x03, 0x64, 0x64, 0x00, 0x02, 0x00]),
+            Err(Error::Protocol { .. })
+        ));
+        assert!(matches!(
+            decode_headset_bluetooth(&[0x00, 0xB0, 0x03, 0x64, 0x03, 0x64, 0x64, 0x00, 0x00, 0x03]),
             Err(Error::Protocol { .. })
         ));
     }
@@ -807,13 +1009,41 @@ mod tests {
         assert_eq!(&mic[..3], &[0x00, 0x37, 0x03]);
         assert!(mic[3..].iter().all(|&byte| byte == 0x00));
 
+        let sidetone_off = encode_headset_sidetone(Level::new(0).unwrap());
+        assert_eq!(&sidetone_off[..3], &[0x00, 0x39, 0x00]);
+        assert!(sidetone_off[3..].iter().all(|&byte| byte == 0x00));
+
+        let sidetone_low = encode_headset_sidetone(Level::new(33).unwrap());
+        assert_eq!(&sidetone_low[..3], &[0x00, 0x39, 0x01]);
+        assert!(sidetone_low[3..].iter().all(|&byte| byte == 0x00));
+
         let sidetone = encode_headset_sidetone(Level::new(67).unwrap());
         assert_eq!(&sidetone[..3], &[0x00, 0x39, 0x02]);
         assert!(sidetone[3..].iter().all(|&byte| byte == 0x00));
 
+        let sidetone_high = encode_headset_sidetone(Level::new(100).unwrap());
+        assert_eq!(&sidetone_high[..3], &[0x00, 0x39, 0x03]);
+        assert!(sidetone_high[3..].iter().all(|&byte| byte == 0x00));
+
+        let limiter = encode_headset_volume_limiter(true);
+        assert_eq!(&limiter[..3], &[0x00, 0x3A, 0x01]);
+        assert!(limiter[3..].iter().all(|&byte| byte == 0x00));
+
         let shut_off = encode_headset_auto_shut_off(AutoShutOff::After30Minutes);
         assert_eq!(&shut_off[..3], &[0x00, 0xA3, 0x1E]);
         assert!(shut_off[3..].iter().all(|&byte| byte == 0x00));
+
+        let mute_led = encode_headset_mute_led(MuteLedBrightness::High);
+        assert_eq!(&mute_led[..3], &[0x00, 0xAE, 0x03]);
+        assert!(mute_led[3..].iter().all(|&byte| byte == 0x00));
+
+        let bt_default = encode_headset_bluetooth_on_power_up(true);
+        assert_eq!(&bt_default[..3], &[0x00, 0xB2, 0x01]);
+        assert!(bt_default[3..].iter().all(|&byte| byte == 0x00));
+
+        let bt_call = encode_headset_bluetooth_call_attenuation(BluetoothCallAttenuation::MuteGame);
+        assert_eq!(&bt_call[..3], &[0x00, 0xB3, 0x02]);
+        assert!(bt_call[3..].iter().all(|&byte| byte == 0x00));
 
         let save = encode_headset_save();
         assert_eq!(&save[..2], &[0x00, 0x09]);

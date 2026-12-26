@@ -137,9 +137,10 @@ pub(crate) fn setting_kinds() -> impl Iterator<Item = HeadsetSettingKind> {
     PLAIN_KINDS.into_iter().chain(bands).chain(lights)
 }
 
-/// Returns the record and the key of a setting.
-pub(crate) fn address(kind: HeadsetSettingKind) -> (Record, u16) {
-    match kind {
+/// Returns the record and the key of a setting, or `None` if Turtle Beach
+/// headsets do not have it.
+pub(crate) fn address(kind: HeadsetSettingKind) -> Option<(Record, u16)> {
+    Some(match kind {
         HeadsetSettingKind::AutoShutOff => (Record::Status, 0x280),
         HeadsetSettingKind::WakeOnMotion => (Record::Status, 0x2E0),
         HeadsetSettingKind::MicMuted => (Record::Mic, 0x600),
@@ -164,7 +165,11 @@ pub(crate) fn address(kind: HeadsetSettingKind) -> (Record, u16) {
         }
         HeadsetSettingKind::HubLight(HubLight::First) => (Record::Hub, KEYS_HUB_LIGHT[0]),
         HeadsetSettingKind::HubLight(HubLight::Second) => (Record::Hub, KEYS_HUB_LIGHT[1]),
-    }
+        HeadsetSettingKind::VolumeLimiter
+        | HeadsetSettingKind::MuteLedBrightness
+        | HeadsetSettingKind::BluetoothOnPowerUp
+        | HeadsetSettingKind::BluetoothCallAttenuation => return None,
+    })
 }
 
 /// Returns the key of a band: they follow the preset in steps of 0x10.
@@ -195,7 +200,11 @@ pub(crate) fn encode_value(setting: HeadsetSetting) -> Option<i16> {
         // microphone is muted by moving it.
         HeadsetSetting::MicMuted(_)
         | HeadsetSetting::GamePreset(GamePreset::Custom)
-        | HeadsetSetting::MicPreset(MicPreset::Custom) => None,
+        | HeadsetSetting::MicPreset(MicPreset::Custom)
+        | HeadsetSetting::VolumeLimiter(_)
+        | HeadsetSetting::MuteLedBrightness(_)
+        | HeadsetSetting::BluetoothOnPowerUp(_)
+        | HeadsetSetting::BluetoothCallAttenuation(_) => None,
         HeadsetSetting::GamePreset(value) => number_of(GAME_PRESETS, &value),
         HeadsetSetting::MicPreset(value) => number_of(MIC_PRESETS, &value),
     }
@@ -246,6 +255,10 @@ pub(crate) fn decode_value(kind: HeadsetSettingKind, number: i16) -> Option<Head
             light,
             level: level()?,
         },
+        HeadsetSettingKind::VolumeLimiter
+        | HeadsetSettingKind::MuteLedBrightness
+        | HeadsetSettingKind::BluetoothOnPowerUp
+        | HeadsetSettingKind::BluetoothCallAttenuation => return None,
     })
 }
 
@@ -297,7 +310,9 @@ mod tests {
 
     #[test]
     fn setting_kinds_have_different_keys() {
-        let mut keys: Vec<u16> = setting_kinds().map(|kind| address(kind).1).collect();
+        let mut keys: Vec<u16> = setting_kinds()
+            .map(|kind| address(kind).unwrap().1)
+            .collect();
         keys.sort_unstable();
         let count = keys.len();
         keys.dedup();
@@ -309,7 +324,11 @@ mod tests {
     #[test]
     fn band_keys_match_the_notes() {
         let keys: Vec<u16> = Band::all()
-            .map(|band| address(HeadsetSettingKind::EqualizerBand(Equalizer::Mic, band)).1)
+            .map(|band| {
+                address(HeadsetSettingKind::EqualizerBand(Equalizer::Mic, band))
+                    .unwrap()
+                    .1
+            })
             .collect();
 
         assert_eq!(

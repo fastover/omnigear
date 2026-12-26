@@ -5,9 +5,9 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use mygearpanel_core::{
-    AutoShutOff, Battery, Brightness, Connection, Device, DeviceEvent, Dpi, Error, HeadsetSetting,
-    HeadsetSettingKind, Level, Lighting, MockTransport, Result, RgbColor, Setting, SettingKind,
-    Transport, WaitHandle,
+    AutoShutOff, Battery, BluetoothCallAttenuation, Brightness, Connection, Device, DeviceEvent,
+    Dpi, Error, HeadsetSetting, HeadsetSettingKind, Level, Lighting, MockTransport,
+    MuteLedBrightness, Result, RgbColor, Setting, SettingKind, Transport, WaitHandle,
 };
 use mygearpanel_steelseries::{
     DIRECT_LIGHTING_REPORT_LEN, HEADSET_REPORT_LEN, MODELS, OLED_PIXELS_LEN, OLED_REPORT_LEN,
@@ -354,9 +354,13 @@ fn headset_connect_online_reads_battery_and_skips_chatmix_jitter() {
     assert_eq!(
         headset.supported_settings(),
         [
+            SettingKind::Headset(HeadsetSettingKind::VolumeLimiter),
             SettingKind::Headset(HeadsetSettingKind::MicSensitivity),
             SettingKind::Headset(HeadsetSettingKind::MicMonitoring),
             SettingKind::Headset(HeadsetSettingKind::AutoShutOff),
+            SettingKind::Headset(HeadsetSettingKind::MuteLedBrightness),
+            SettingKind::Headset(HeadsetSettingKind::BluetoothOnPowerUp),
+            SettingKind::Headset(HeadsetSettingKind::BluetoothCallAttenuation),
         ]
     );
     assert!(headset.keeps_settings());
@@ -475,14 +479,23 @@ fn headset_rejects_apply_and_read_without_writing() {
 fn headset_read_queries_fresh_values_each_time() {
     // capture: docs/protocols/captures/steelseries-arctis-nova-7.md, Persistence test
     let transport = ScriptedMock::with_replies([
-        vec![0x00, 0xB0, 0x03, 0x30, 0x03, 0x64, 0x64],
+        vec![0x00, 0xB0, 0x03, 0x30, 0x03, 0x64, 0x64, 0x00, 0x01, 0x01],
         vec![0x00, 0x20, 0x04, 0x02, 0x00],
-        vec![0x00, 0x20, 0x07, 0x00, 0x01],
+        vec![0x00, 0x20, 0x04, 0x02, 0x00],
+        vec![0x00, 0x20, 0x07, 0x01, 0x01],
         vec![0x00, 0xA0, 0x0F, 0x03, 0x01, 0x00, 0xFF],
         vec![0x00, 0xA0, 0x1E, 0x02, 0x01, 0x00, 0xFF],
+        vec![0x00, 0xB0, 0x03, 0x64, 0x03, 0x64, 0x64, 0x02, 0x01, 0x01],
+        vec![0x00, 0xB0, 0x03, 0x64, 0x03, 0x64, 0x64, 0x00, 0x00, 0x02],
     ]);
     let mut headset = SteelSeriesHeadset::connect(transport.clone(), &MODELS[1]).unwrap();
 
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(HeadsetSettingKind::VolumeLimiter))
+            .unwrap(),
+        Some(Setting::Headset(HeadsetSetting::VolumeLimiter(false)))
+    );
     assert_eq!(
         headset
             .read(SettingKind::Headset(HeadsetSettingKind::MicSensitivity))
@@ -491,14 +504,12 @@ fn headset_read_queries_fresh_values_each_time() {
             Level::new(57).unwrap()
         )))
     );
-    // Second read queries the headset again so external changes (for example
-    // from SteelSeries GG) are picked up without reconnecting.
     assert_eq!(
         headset
             .read(SettingKind::Headset(HeadsetSettingKind::MicMonitoring))
             .unwrap(),
         Some(Setting::Headset(HeadsetSetting::MicMonitoring(
-            Level::new(0).unwrap()
+            Level::new(33).unwrap()
         )))
     );
     assert_eq!(
@@ -511,17 +522,36 @@ fn headset_read_queries_fresh_values_each_time() {
     );
     assert_eq!(
         headset
-            .read(SettingKind::Headset(HeadsetSettingKind::AutoShutOff))
+            .read(SettingKind::Headset(HeadsetSettingKind::MuteLedBrightness))
             .unwrap(),
-        Some(Setting::Headset(HeadsetSetting::AutoShutOff(
-            AutoShutOff::After30Minutes
+        Some(Setting::Headset(HeadsetSetting::MuteLedBrightness(
+            MuteLedBrightness::Medium
         )))
     );
-    assert_eq!(transport.written().len(), 5);
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(HeadsetSettingKind::BluetoothOnPowerUp))
+            .unwrap(),
+        Some(Setting::Headset(HeadsetSetting::BluetoothOnPowerUp(true)))
+    );
+    assert_eq!(
+        headset
+            .read(SettingKind::Headset(
+                HeadsetSettingKind::BluetoothCallAttenuation
+            ))
+            .unwrap(),
+        Some(Setting::Headset(HeadsetSetting::BluetoothCallAttenuation(
+            BluetoothCallAttenuation::MuteGame
+        )))
+    );
+    assert_eq!(transport.written().len(), 8);
     assert_eq!(&transport.written()[1][..2], &[0x00, 0x20]);
     assert_eq!(&transport.written()[2][..2], &[0x00, 0x20]);
-    assert_eq!(&transport.written()[3][..2], &[0x00, 0xA0]);
+    assert_eq!(&transport.written()[3][..2], &[0x00, 0x20]);
     assert_eq!(&transport.written()[4][..2], &[0x00, 0xA0]);
+    assert_eq!(&transport.written()[5][..2], &[0x00, 0xA0]);
+    assert_eq!(&transport.written()[6][..2], &[0x00, 0xB0]);
+    assert_eq!(&transport.written()[7][..2], &[0x00, 0xB0]);
 }
 
 #[test]
@@ -530,8 +560,21 @@ fn headset_apply_writes_command_followed_by_save() {
     let mut headset = SteelSeriesHeadset::connect(transport.clone(), &MODELS[1]).unwrap();
 
     headset
+        .apply(Setting::Headset(HeadsetSetting::VolumeLimiter(true)))
+        .unwrap();
+    headset
         .apply(Setting::Headset(HeadsetSetting::MicSensitivity(
             Level::new(43).unwrap(),
+        )))
+        .unwrap();
+    headset
+        .apply(Setting::Headset(HeadsetSetting::MicMonitoring(
+            Level::new(0).unwrap(),
+        )))
+        .unwrap();
+    headset
+        .apply(Setting::Headset(HeadsetSetting::MicMonitoring(
+            Level::new(33).unwrap(),
         )))
         .unwrap();
     headset
@@ -540,19 +583,51 @@ fn headset_apply_writes_command_followed_by_save() {
         )))
         .unwrap();
     headset
+        .apply(Setting::Headset(HeadsetSetting::MicMonitoring(
+            Level::new(100).unwrap(),
+        )))
+        .unwrap();
+    headset
         .apply(Setting::Headset(HeadsetSetting::AutoShutOff(
             AutoShutOff::After10Minutes,
         )))
         .unwrap();
+    headset
+        .apply(Setting::Headset(HeadsetSetting::MuteLedBrightness(
+            MuteLedBrightness::High,
+        )))
+        .unwrap();
+    headset
+        .apply(Setting::Headset(HeadsetSetting::BluetoothOnPowerUp(true)))
+        .unwrap();
+    headset
+        .apply(Setting::Headset(HeadsetSetting::BluetoothCallAttenuation(
+            BluetoothCallAttenuation::MuteGame,
+        )))
+        .unwrap();
 
     let written = transport.written();
-    assert_eq!(written.len(), 7);
-    assert_eq!(&written[1][..3], &[0x00, 0x37, 0x03]);
+    assert_eq!(written.len(), 21);
+    assert_eq!(&written[1][..3], &[0x00, 0x3A, 0x01]);
     assert_eq!(&written[2][..2], &[0x00, 0x09]);
-    assert_eq!(&written[3][..3], &[0x00, 0x39, 0x02]);
+    assert_eq!(&written[3][..3], &[0x00, 0x37, 0x03]);
     assert_eq!(&written[4][..2], &[0x00, 0x09]);
-    assert_eq!(&written[5][..3], &[0x00, 0xA3, 0x0A]);
+    assert_eq!(&written[5][..3], &[0x00, 0x39, 0x00]);
     assert_eq!(&written[6][..2], &[0x00, 0x09]);
+    assert_eq!(&written[7][..3], &[0x00, 0x39, 0x01]);
+    assert_eq!(&written[8][..2], &[0x00, 0x09]);
+    assert_eq!(&written[9][..3], &[0x00, 0x39, 0x02]);
+    assert_eq!(&written[10][..2], &[0x00, 0x09]);
+    assert_eq!(&written[11][..3], &[0x00, 0x39, 0x03]);
+    assert_eq!(&written[12][..2], &[0x00, 0x09]);
+    assert_eq!(&written[13][..3], &[0x00, 0xA3, 0x0A]);
+    assert_eq!(&written[14][..2], &[0x00, 0x09]);
+    assert_eq!(&written[15][..3], &[0x00, 0xAE, 0x03]);
+    assert_eq!(&written[16][..2], &[0x00, 0x09]);
+    assert_eq!(&written[17][..3], &[0x00, 0xB2, 0x01]);
+    assert_eq!(&written[18][..2], &[0x00, 0x09]);
+    assert_eq!(&written[19][..3], &[0x00, 0xB3, 0x02]);
+    assert_eq!(&written[20][..2], &[0x00, 0x09]);
 }
 
 #[test]

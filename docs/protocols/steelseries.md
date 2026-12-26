@@ -216,7 +216,7 @@ SteelSeries GG [S4], and cross-checked with HeadsetControl [S5].
 | Setting | Readback | Write | GG sends `0x09` | Observed values / notes |
 | ------- | -------- | ----- | --------------- | ----------------------- |
 | Auto-off timer | `0xA0` byte `[1]` (**single source**) | `0xA3 <min>` | yes | `0x00` (Never), `0x0F` (15 min), `0x14` (20 min), `0x1E` (30 min) captured; GG offers Never, 1, 5, 10, 15, 30, 45, 60, 75, 90 min (`0x05` and `0x0A` not yet verified on hardware) |
-| Mute LED brightness | `0xA0` byte `[2]` (**single source**) | `0xAE <level>` | yes | `0x01` (low), `0x02` (medium), `0x03` (high) captured; HeadsetControl [S5] lists `0x00..=0x03` (`0x00` off not yet captured) |
+| Mute LED brightness | `0xA0` byte `[2]` (**single source**) | `0xAE <level>` | yes | `0x00` (off), `0x01` (low), `0x02` (medium), `0x03` (high) captured |
 | Bluetooth default on power-up | `0xB0` byte `[7]` (**single source**) | `0xB2 <0/1>` | yes | `0x00` (off), `0x01` (on); reads back as `0x01` after saving and persists across power cycles |
 | Bluetooth call attenuation | `0xB0` byte `[8]` (**single source**) | `0xB3 <mode>` | yes | `0x00` (do nothing), `0x01` (-12 dB), `0x02` (mute game audio); updated live in `0xB0` |
 | Microphone volume | `0x20` byte `[1]` (**single source**) | `0x37 <level>` | yes | `0x02`, `0x03`, `0x04`, `0x07` captured; HeadsetControl [S5] lists `0..=7` (8 levels; `0`, `1`, `5`, `6` not yet verified on hardware) |
@@ -351,8 +351,7 @@ Each 6-byte band record:
 
 - Request: `ae <level> 00...`
 - Response: none
-- Observed: `0x01` (low), `0x02` (medium), `0x03` (high); HeadsetControl [S5]
-  lists `0x00..=0x03` (`0x00` off not yet captured).
+- Observed: `0x00` (off), `0x01` (low), `0x02` (medium), `0x03` (high).
 - Source: [S4], [S5]
 
 #### Bluetooth default on power-up (`0xB2`)
@@ -463,8 +462,8 @@ unconfirmed setters to a device.
   and `0x09`.
 - Meaning of `0xA0` trailing bytes `[3..=5]` (`01 00 ff`), query `0x14`
   (reply `14 ff`), and `0xA6`/`0xA7` byte `[2]` (`0x00`).
-- Untested value endpoints: mute LED `0x00` (off), and microphone volume
-  `0x00..=0x01` / `0x05..=0x06` (HeadsetControl [S5] lists `0..=7`).
+- Untested value endpoints: microphone volume `0x00..=0x01` / `0x05..=0x06`
+  (HeadsetControl [S5] lists `0..=7`).
 - Whether `0x09` is required for settings to take effect immediately or only to
   persist them across power cycles.
 - Purpose of the 515-byte feature report on `MI_03` (`0xFFC0:0x0001`).

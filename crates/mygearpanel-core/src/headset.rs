@@ -54,6 +54,14 @@ pub enum HeadsetSetting {
         /// Its brightness.
         level: Level,
     },
+    /// Whether the maximum output volume is limited.
+    VolumeLimiter(bool),
+    /// Brightness of the microphone mute light on the headset.
+    MuteLedBrightness(MuteLedBrightness),
+    /// Whether Bluetooth turns on automatically with the headset.
+    BluetoothOnPowerUp(bool),
+    /// What happens to game audio during a Bluetooth voice call.
+    BluetoothCallAttenuation(BluetoothCallAttenuation),
 }
 
 impl HeadsetSetting {
@@ -81,6 +89,10 @@ impl HeadsetSetting {
                 equalizer, band, ..
             } => HeadsetSettingKind::EqualizerBand(*equalizer, *band),
             Self::HubLight { light, .. } => HeadsetSettingKind::HubLight(*light),
+            Self::VolumeLimiter(_) => HeadsetSettingKind::VolumeLimiter,
+            Self::MuteLedBrightness(_) => HeadsetSettingKind::MuteLedBrightness,
+            Self::BluetoothOnPowerUp(_) => HeadsetSettingKind::BluetoothOnPowerUp,
+            Self::BluetoothCallAttenuation(_) => HeadsetSettingKind::BluetoothCallAttenuation,
         }
     }
 }
@@ -124,6 +136,14 @@ pub enum HeadsetSettingKind {
     EqualizerBand(Equalizer, Band),
     /// See [`HeadsetSetting::HubLight`].
     HubLight(HubLight),
+    /// See [`HeadsetSetting::VolumeLimiter`].
+    VolumeLimiter,
+    /// See [`HeadsetSetting::MuteLedBrightness`].
+    MuteLedBrightness,
+    /// See [`HeadsetSetting::BluetoothOnPowerUp`].
+    BluetoothOnPowerUp,
+    /// See [`HeadsetSetting::BluetoothCallAttenuation`].
+    BluetoothCallAttenuation,
 }
 
 impl fmt::Display for HeadsetSettingKind {
@@ -148,6 +168,10 @@ impl fmt::Display for HeadsetSettingKind {
             Self::EqualizerBand(Equalizer::Game, _) => "game equalizer band",
             Self::EqualizerBand(Equalizer::Mic, _) => "microphone equalizer band",
             Self::HubLight(_) => "charging hub light",
+            Self::VolumeLimiter => "volume limiter",
+            Self::MuteLedBrightness => "mute light",
+            Self::BluetoothOnPowerUp => "Bluetooth on power-up",
+            Self::BluetoothCallAttenuation => "Bluetooth call audio",
         };
         f.write_str(name)
     }
@@ -307,6 +331,30 @@ impl AutoShutOff {
             Self::Other(minutes) => minutes,
         }
     }
+}
+
+/// Brightness of the microphone mute light on a headset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MuteLedBrightness {
+    /// Light off.
+    Off,
+    /// Low brightness.
+    Low,
+    /// Medium brightness.
+    Medium,
+    /// High brightness.
+    High,
+}
+
+/// What happens to game audio during a Bluetooth voice call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BluetoothCallAttenuation {
+    /// Keep game audio unchanged.
+    DoNothing,
+    /// Lower game audio by 12 dB.
+    Lower12Db,
+    /// Mute game audio.
+    MuteGame,
 }
 
 /// Which quiet game sounds a headset amplifies.

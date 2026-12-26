@@ -31,7 +31,7 @@ again every time the mouse connects, so keep it running.
 | Model | Kind | Connections | Settings |
 | ----- | ---- | ----------- | -------- |
 | Apex Pro | keyboard | cable (USB `1038:1610`) | static RGB lighting, brightness, OLED live stats (128x40) |
-| Arctis Nova 7 Wireless | headset | USB transmitter (USB `1038:22A1`) | microphone, auto shut-off, battery |
+| Arctis Nova 7 Wireless | headset | USB transmitter (USB `1038:22A1`) | volume limiter, microphone, auto shut-off, mute light, Bluetooth, battery |
 <!-- devices:steelseries:end -->
 
 Change keyboard lighting and brightness in the app or with the

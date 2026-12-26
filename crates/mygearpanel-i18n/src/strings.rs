@@ -124,6 +124,14 @@ pub struct Strings {
     /// Explains mic monitoring:
     /// "Mic monitoring is how loud you hear your own voice."
     pub mic_monitoring_hint: &'static str,
+    /// Choice for discrete mic monitoring being off: "Off".
+    pub mic_monitoring_off: &'static str,
+    /// Choice for low discrete mic monitoring: "Low".
+    pub mic_monitoring_low: &'static str,
+    /// Choice for medium discrete mic monitoring: "Medium".
+    pub mic_monitoring_medium: &'static str,
+    /// Choice for high discrete mic monitoring: "High".
+    pub mic_monitoring_high: &'static str,
     /// Switch for the noise gate, also a function of the wheel and the button:
     /// "Noise gate".
     pub noise_gate: &'static str,
@@ -156,6 +164,32 @@ pub struct Strings {
     pub hub_light_first: &'static str,
     /// Slider for the second light: "Light 2".
     pub hub_light_second: &'static str,
+    /// Switch that limits maximum output volume: "Volume limiter".
+    pub volume_limiter: &'static str,
+    /// Card with the brightness of the microphone mute light: "Mute light".
+    pub mute_led: &'static str,
+    /// Choice for the mute light being off: "Off".
+    pub mute_led_off: &'static str,
+    /// Choice for low mute light brightness: "Low".
+    pub mute_led_low: &'static str,
+    /// Choice for medium mute light brightness: "Medium".
+    pub mute_led_medium: &'static str,
+    /// Choice for high mute light brightness: "High".
+    pub mute_led_high: &'static str,
+    /// Card with Bluetooth settings of a headset: "Bluetooth".
+    pub bluetooth: &'static str,
+    /// Switch that enables Bluetooth automatically when the headset powers on:
+    /// "Turn on Bluetooth with the headset".
+    pub bluetooth_on_power_up: &'static str,
+    /// Label above the choices for game audio during a Bluetooth call:
+    /// "During Bluetooth calls".
+    pub bluetooth_call_audio: &'static str,
+    /// Choice during a Bluetooth call: "Keep game audio".
+    pub bluetooth_call_do_nothing: &'static str,
+    /// Choice during a Bluetooth call: "Lower by 12 dB".
+    pub bluetooth_call_lower_12db: &'static str,
+    /// Choice during a Bluetooth call: "Mute game audio".
+    pub bluetooth_call_mute_game: &'static str,
     /// Card with an equalizer; its values are in decibels: "Equalizer (dB)".
     pub equalizer: &'static str,
     /// Equalizer preset with the sound its maker tuned; a name, not translated.
@@ -212,6 +246,18 @@ pub struct Strings {
     /// Name of a setting of a headset in a message about a failure:
     /// "charging hub lights".
     pub setting_hub_lights: &'static str,
+    /// Name of a setting of a headset in a message about a failure:
+    /// "volume limiter".
+    pub setting_volume_limiter: &'static str,
+    /// Name of a setting of a headset in a message about a failure:
+    /// "mute light".
+    pub setting_mute_led: &'static str,
+    /// Name of a setting of a headset in a message about a failure:
+    /// "Bluetooth on power-up".
+    pub setting_bluetooth_on_power_up: &'static str,
+    /// Name of a setting of a headset in a message about a failure:
+    /// "Bluetooth call audio".
+    pub setting_bluetooth_call_attenuation: &'static str,
     /// Switch that sets the sensitivity of each axis on its own: "Separate
     /// X and Y".
     pub dpi_separate_xy: &'static str,

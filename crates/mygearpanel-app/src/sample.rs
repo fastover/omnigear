@@ -6,11 +6,11 @@
 use std::path::PathBuf;
 
 use mygearpanel_core::{
-    AutoShutOff, Band, Battery, Brightness, BrightnessControl, ButtonFunction, Capabilities,
-    Connection, DeviceInfo, DeviceKind, Dpi, DpiRange, DpiSegment, Equalizer, Gain, GamePreset,
-    HeadsetSetting, HeadsetSettingKind, HearingBoostMode, HubLight, Level, LiftOff, Lighting,
-    LightingCapabilities, MicPreset, OledSpec, PartId, PollingRate, RgbColor, Setting, SettingKind,
-    WheelFunction,
+    AutoShutOff, Band, Battery, BluetoothCallAttenuation, Brightness, BrightnessControl,
+    ButtonFunction, Capabilities, Connection, DeviceInfo, DeviceKind, Dpi, DpiRange, DpiSegment,
+    Equalizer, Gain, GamePreset, HeadsetSetting, HeadsetSettingKind, HearingBoostMode, HubLight,
+    Level, LiftOff, Lighting, LightingCapabilities, MicPreset, MuteLedBrightness, OledSpec, PartId,
+    PollingRate, RgbColor, Setting, SettingKind, WheelFunction,
 };
 use mygearpanel_ui::widget::MapPick;
 
@@ -512,6 +512,10 @@ fn headset_with_settings() -> DeviceView {
             light: HubLight::Second,
             level: level(60),
         },
+        HeadsetSetting::VolumeLimiter(true),
+        HeadsetSetting::MuteLedBrightness(MuteLedBrightness::Medium),
+        HeadsetSetting::BluetoothOnPowerUp(false),
+        HeadsetSetting::BluetoothCallAttenuation(BluetoothCallAttenuation::Lower12Db),
     ];
     let bands = |equalizer, gains: [i8; 10]| {
         Band::all().zip(gains).filter_map(move |(band, tenths)| {
@@ -536,9 +540,11 @@ fn headset_with_settings() -> DeviceView {
     view
 }
 
-/// A wireless headset with microphone, auto shut-off and battery settings.
+/// A wireless headset with volume limiter, microphone, auto shut-off, mute
+/// light, Bluetooth and battery settings.
 fn headset_simple(connection: Option<Connection>) -> DeviceView {
     let settings = vec![
+        Setting::Headset(HeadsetSetting::VolumeLimiter(true)),
         Setting::Headset(HeadsetSetting::MicSensitivity(
             Level::new(57).unwrap_or(Level::ZERO),
         )),
@@ -546,6 +552,11 @@ fn headset_simple(connection: Option<Connection>) -> DeviceView {
             Level::new(67).unwrap_or(Level::ZERO),
         )),
         Setting::Headset(HeadsetSetting::AutoShutOff(AutoShutOff::Other(15))),
+        Setting::Headset(HeadsetSetting::MuteLedBrightness(MuteLedBrightness::Medium)),
+        Setting::Headset(HeadsetSetting::BluetoothOnPowerUp(false)),
+        Setting::Headset(HeadsetSetting::BluetoothCallAttenuation(
+            BluetoothCallAttenuation::Lower12Db,
+        )),
     ];
     let supported = settings.iter().map(Setting::kind).collect();
     DeviceView {

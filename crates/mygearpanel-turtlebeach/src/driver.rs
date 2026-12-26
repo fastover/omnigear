@@ -248,7 +248,9 @@ impl<T: Transport> Device for TurtleBeachHeadset<T> {
         let Setting::Headset(setting) = setting else {
             return Err(Error::UnsupportedSetting(kind));
         };
-        let (record, key) = address(setting.kind());
+        let Some((record, key)) = address(setting.kind()) else {
+            return Err(Error::UnsupportedSetting(kind));
+        };
         let Some(value) = encode_value(setting) else {
             return Err(Error::InvalidValue {
                 setting: kind,
@@ -310,7 +312,9 @@ impl<T: Transport> Device for TurtleBeachHeadset<T> {
         let SettingKind::Headset(kind) = kind else {
             return Err(Error::UnsupportedSetting(kind));
         };
-        let (record, key) = address(kind);
+        let Some((record, key)) = address(kind) else {
+            return Err(Error::UnsupportedSetting(SettingKind::Headset(kind)));
+        };
         if !self.refreshed && !self.values.contains_key(&key) {
             self.fetch(&[record])?;
         }

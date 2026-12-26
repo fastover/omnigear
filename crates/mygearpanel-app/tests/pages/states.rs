@@ -641,12 +641,13 @@ fn headset_states(language: Language) -> Vec<(&'static str, Model)> {
         ("headset-off-controls", tab(SampleState::HeadsetOff, 2)),
         ("headset-off-battery", tab(SampleState::HeadsetOff, 3)),
         ("headset-off-device", tab(SampleState::HeadsetOff, 4)),
+        ("headset-simple-sound", tab(SampleState::HeadsetSimple, 0)),
         (
             "headset-simple-microphone",
-            tab(SampleState::HeadsetSimple, 0),
+            tab(SampleState::HeadsetSimple, 1),
         ),
-        ("headset-simple-battery", tab(SampleState::HeadsetSimple, 1)),
-        ("headset-simple-device", tab(SampleState::HeadsetSimple, 2)),
+        ("headset-simple-battery", tab(SampleState::HeadsetSimple, 2)),
+        ("headset-simple-device", tab(SampleState::HeadsetSimple, 3)),
         (
             "headset-simple-off",
             model(
