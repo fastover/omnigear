@@ -66,6 +66,9 @@ pub fn rated_battery_hours(
                 .find(|(measured, _)| Some(*measured) == rate)
                 .map(|(_, hours)| *hours)
         }
+        mygearpanel_steelseries::VENDOR_ID => {
+            mygearpanel_steelseries::model_for(product_id)?.battery_hours
+        }
         mygearpanel_turtlebeach::VENDOR_ID => {
             mygearpanel_turtlebeach::model_for(product_id)?.battery_hours
         }
@@ -300,5 +303,11 @@ mod tests {
         let kept = prefer_cable(devices);
 
         assert_eq!(summary(&kept), [(0x40A9, Connection::Wireless)]);
+    }
+
+    #[test]
+    fn rated_battery_hours_returns_steelseries_headset_hours() {
+        assert_eq!(rated_battery_hours(0x1038, 0x22A1, None), Some(38));
+        assert_eq!(rated_battery_hours(0x1038, 0x1610, None), None);
     }
 }

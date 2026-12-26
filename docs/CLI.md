@@ -24,10 +24,12 @@ not found: move it and run the command again. When a known model is
 connected by cable and through its receiver, it is listed once, on the
 cable; an unknown model may be listed twice.
 
-A headset is found as long as its transmitter is plugged in; when it is
-switched off, `list` shows `battery unknown`. While Turtle Beach Swarm II runs,
-its headset is left out, because only one program can get its answers. The same
-goes for a Corsair keyboard while Corsair iCUE runs.
+A Turtle Beach headset is found as long as its transmitter is plugged in; when
+it is switched off, `list` shows `battery unknown`. While Turtle Beach Swarm II
+runs, its headset is left out, because only one program can get its answers.
+A SteelSeries Arctis Nova 7 Wireless headset is only listed while it is
+switched on; when it is switched off, `list` leaves it out, like a sleeping
+mouse. A Corsair keyboard is left out while Corsair iCUE runs.
 
 `get` and `set` work on the first device in `list` that supports the
 requested setting (or has a battery, for `get battery`; the battery of a

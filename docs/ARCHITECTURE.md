@@ -111,7 +111,8 @@ know nothing about devices, and the drivers know nothing about windows. Only
     window (with `--sample-devices [state]`, the main page with
     sample devices instead of the connected ones; states:
     `connected`, `low-battery`, `charging`, `not-connected`, `several`,
-    `headset`, `headset-off`, `keyboard`, `keyboard-controlled`,
+    `headset`, `headset-off`, `headset-battery`, `headset-battery-off`,
+    `keyboard`, `keyboard-controlled`,
     `keyboard-usual`, `keyboard-effect`, `keyboard-effect-help`, `keyboard-music`,
     `keyboard-indicators`,
     `keyboard-macro`, `keyboard-wheel`, `keyboard-lock`; `--tab <number>` picks the tab, `--size 880x520` and
