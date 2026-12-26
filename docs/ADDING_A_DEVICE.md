@@ -235,7 +235,44 @@ the vendor's HID interfaces and open a transport from `mygearpanel-win` for
 them. Check the result with `mygearpanel-cli list` and `mygearpanel-cli get`
 ([CLI.md](CLI.md)).
 
-## 11. Check and commit
+## 11. Build its pages from what exists
+
+Every device, of any kind, is built like the ones before it. Somebody who knows
+the page of one mouse, headset or keyboard finds their way on the page of the next.
+
+- **Start from the finished pages, not from an empty one.** Look at them first:
+  `cargo run -p mygearpanel-app -- --sample-devices keyboard --screenshot page.png`,
+  other samples in `sample.rs`, all widgets with `--gallery`.
+- **The same thing looks and works the same everywhere**: the same card, the same
+  order, the same words. If an existing part nearly fits, extend it for all
+  devices. Do not make a second one beside it.
+- **What devices share goes into shared code**: types and rules about devices into
+  `mygearpanel-core`, widgets into `mygearpanel-ui`, cards and texts into the shared
+  pages of `mygearpanel-app` and into `mygearpanel-i18n`. A driver crate has only the
+  protocol and the facts about its models.
+- **What only one device has, only that device shows.** The driver says that the
+  device has it (`Device::capabilities`, `Device::supported_settings` or an optional
+  trait such as `ComputerControl`); a page never asks for a vendor or a model.
+  Build it so that the next device with it needs no new page code.
+
+| The device has | Use |
+|----------------|-----|
+| settings of any kind | `device_page`, `named_row`, `slider_row`, `percent_row`, `with_help` in `setting_rows.rs` |
+| a battery | the Battery tab, `battery_page.rs` |
+| a polling rate | `polling_rate_card` in `mouse_page.rs`, for mice and keyboards |
+| DPI | the DPI card in `mouse_page.rs` |
+| sound, a microphone, an equalizer | the tabs in `headset_page.rs` |
+| a drawing of its keys | `KeyboardLayout` and `FullSizeKeys` in `mygearpanel-core`, shown by `keyboard_map` |
+| light, colors, effects | `lighting_tab` in `keyboard_page.rs`; effects as tiles, each with its explanation |
+| other work for keys, macros | `keys_tab` in `keys_page.rs`, `KeyAction`, `Macro` |
+| profiles | `profile_row` in `keyboard_page.rs`, `ControlProfiles` |
+| a small screen | `oled_tab` in `keyboard_page.rs` |
+
+Some of these serve only one device so far. When yours is the second one and
+something in the way is tied to the first, move it to the shared place in its own
+`refactor:` commit first, then add your device.
+
+## 12. Check and commit
 
 - Run `scripts/check.ps1` (Windows) or `scripts/check.sh` (Linux): fmt,
   clippy, tests and docs must all pass.
@@ -254,5 +291,6 @@ them. Check the result with `mygearpanel-cli list` and `mygearpanel-cli get`
 - [ ] Code follows "Code style (one voice)" in CONTRIBUTING.md
 - [ ] Tested on the real device; nothing firmware-related is sent
 - [ ] `discovery.rs` written and registered in `mygearpanel-devices`
+- [ ] Pages built from the shared elements (step 11); what is new is reusable too
 - [ ] [DEVICES.md](DEVICES.md) regenerated
 - [ ] `scripts/check.ps1` passes every step

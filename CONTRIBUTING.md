@@ -210,6 +210,9 @@ crates/mygearpanel-<vendor>/
   `T: Transport`; frontends hold `Box<dyn Device>`.
 - **One concept, one type.** DPI is always `Dpi`, never a bare `u32` in one
   place and a `u16` in another. Convert to wire format only in `encode_*`.
+- **Every device is built like the others.** What devices share goes into shared
+  code; what only one has, only that one shows. The parts that exist, for every
+  kind of device: [docs/ADDING_A_DEVICE.md](docs/ADDING_A_DEVICE.md#11-build-its-pages-from-what-exists).
 
 ## UI: reuse elements
 

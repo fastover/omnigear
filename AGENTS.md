@@ -37,7 +37,8 @@ follows, and where to find the rest.
 - Pages of all devices (keyboards, headsets, mice) are built from the same
   shared elements. Add a new element only for something a device has extra
   and no existing element fits, and make it a reusable widget too
-  (CONTRIBUTING.md, "UI: reuse elements").
+  (CONTRIBUTING.md, "UI: reuse elements"; the list of what exists:
+  docs/ADDING_A_DEVICE.md, step 11).
 - Never write firmware-related code.
 - Everything on GitHub and in the repository is in English, also when you
   talk to the owner in another language (CONTRIBUTING.md, "Language").

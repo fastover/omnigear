@@ -103,8 +103,9 @@ checks. Do not repeat them; check that CI ran and passed.
 - **UI and texts** ([UI: reuse elements](../CONTRIBUTING.md#ui-reuse-elements),
   [Translations](../CONTRIBUTING.md#translations), [DESIGN.md](DESIGN.md)).
   No literal colors, sizes or texts in the app; new widgets have tests and a
-  gallery entry; new states and flows are in `tests/pages`; every text is in
-  every language.
+  gallery entry; a page of a new device uses the parts of the other devices
+  ([list](ADDING_A_DEVICE.md#11-build-its-pages-from-what-exists)); new states
+  and flows are in `tests/pages`; every text is in every language.
 - **Commits and pull request** ([Commits](../CONTRIBUTING.md#commits),
   [Issues and milestones](../CONTRIBUTING.md#issues-and-milestones)). One
   logical change per commit, the right types, `feat`, `fix` and `perf`
