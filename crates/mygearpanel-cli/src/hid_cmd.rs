@@ -1,7 +1,8 @@
-//! The `hid` developer commands: list HID interfaces and send one raw report.
+//! The `hid` developer commands: list HID interfaces, send one raw report and
+//! listen to the reports a device sends on its own.
 //!
 //! Windows only. The parsing and formatting are pure; only `interfaces` and
-//! `hid_send` touch hardware.
+//! the `hid_*` commands touch hardware.
 
 use crate::CliError;
 
@@ -21,10 +22,18 @@ struct HidInterface {
 /// How long `hid send` keeps reading reports after the write.
 const HID_READ_WINDOW: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// Largest report `hid send` reads (HID++ long reports are 20 bytes).
-const HID_READ_BUFFER: usize = 64;
+/// Room for the largest report the `hid` commands read: 1025 bytes with the
+/// report ID, on a high speed keyboard.
+const HID_READ_BUFFER: usize = 1025;
 
-/// Runs `hid <list|caps|send|feature>`; `args` are the words after `hid`.
+/// How long `hid listen` may run, in seconds.
+const LISTEN_SECONDS: std::ops::RangeInclusive<u64> = 1..=600;
+
+/// The first usage page of those that vendors define themselves. Below it are
+/// keys, the mouse and media buttons.
+const FIRST_VENDOR_PAGE: u16 = 0xFF00;
+
+/// Runs `hid <list|caps|send|listen|feature>`; `args` are the words after `hid`.
 pub(crate) fn hid(args: &[String]) -> Result<String, CliError> {
     match args.first().map(String::as_str) {
         Some("list") => {
@@ -33,10 +42,11 @@ pub(crate) fn hid(args: &[String]) -> Result<String, CliError> {
         }
         Some("caps") => hid_caps(&args[1..]),
         Some("send") => hid_send(&args[1..]),
+        Some("listen") => hid_listen(&args[1..]),
         Some("feature") => hid_feature(&args[1..]),
         Some(other) => Err(CliError::Usage(format!("unknown hid command: {other}"))),
         None => Err(CliError::Usage(
-            "hid needs a command: list, caps, send or feature".to_owned(),
+            "hid needs a command: list, caps, send, listen or feature".to_owned(),
         )),
     }
 }
@@ -163,6 +173,116 @@ fn hid_send(args: &[String]) -> Result<String, CliError> {
     Ok(lines.join("\n"))
 }
 
+/// What `hid listen` reads, and for how long.
+#[derive(Debug, PartialEq, Eq)]
+struct Listen {
+    ids: (u16, u16),
+    usages: Vec<(u16, Option<u16>)>,
+    duration: std::time::Duration,
+}
+
+/// Parses the arguments of `hid listen`. Collections that carry what the user
+/// types or clicks are refused.
+fn parse_listen(args: &[String]) -> Result<Listen, CliError> {
+    let [ids, usages @ .., seconds] = args else {
+        return Err(listen_usage());
+    };
+    if usages.is_empty() {
+        return Err(listen_usage());
+    }
+    let ids = parse_vid_pid(ids)?;
+    let seconds = seconds
+        .parse()
+        .ok()
+        .filter(|seconds| LISTEN_SECONDS.contains(seconds))
+        .ok_or_else(|| {
+            let (from, to) = (LISTEN_SECONDS.start(), LISTEN_SECONDS.end());
+            CliError::Usage(format!("expected {from} to {to} seconds, got: {seconds}"))
+        })?;
+    let usages = usages
+        .iter()
+        .map(|text| match parse_usage(text)? {
+            (page, _) if page < FIRST_VENDOR_PAGE => Err(CliError::Usage(format!(
+                "{text} may carry what is typed; only usage pages from ff00 can be listened to"
+            ))),
+            usage => Ok(usage),
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Listen {
+        ids,
+        usages,
+        duration: std::time::Duration::from_secs(seconds),
+    })
+}
+
+fn listen_usage() -> CliError {
+    CliError::Usage("usage: hid listen <VID:PID> <USAGE_PAGE[:USAGE]>... <SECONDS>".to_owned())
+}
+
+/// The paths of the collections to listen to, each of them once: one that is
+/// opened twice would print every report twice.
+fn listen_paths<'a>(
+    interfaces: &'a [HidInterface],
+    (vendor_id, product_id): (u16, u16),
+    usages: &[(u16, Option<u16>)],
+) -> Result<Vec<&'a str>, CliError> {
+    let mut paths = Vec::new();
+    for &(page, usage) in usages {
+        let interface = find_interface(interfaces, vendor_id, product_id, page, usage)?;
+        if !paths.contains(&interface.path.as_str()) {
+            paths.push(interface.path.as_str());
+        }
+    }
+    Ok(paths)
+}
+
+/// `hid listen <VID:PID> <usage_page[:usage]>... <seconds>`: prints every
+/// report of these collections as it arrives. Sends nothing.
+fn hid_listen(args: &[String]) -> Result<String, CliError> {
+    use std::io::Write;
+    use std::time::Instant;
+
+    use mygearpanel_core::{Error, Transport};
+
+    let Listen {
+        ids: (vendor_id, product_id),
+        usages,
+        duration,
+    } = parse_listen(args)?;
+    let all = interfaces()?;
+    let paths = listen_paths(&all, (vendor_id, product_id), &usages)?;
+    let Some((first, others)) = paths.split_first() else {
+        return Err(listen_usage());
+    };
+    let mut transport = mygearpanel_win::HidInterfaceTransport::open(first, others)
+        .map_err(|err| CliError::Failed(format!("cannot open the collections: {err}")))?;
+
+    // Each line goes out at once: the reader follows what happens now.
+    let print = |line: String| {
+        let mut stdout = std::io::stdout().lock();
+        writeln!(stdout, "{line}")
+            .and_then(|()| stdout.flush())
+            .map_err(|err| CliError::Failed(format!("cannot print: {err}")))
+    };
+    print(format!("listening for {} s", duration.as_secs()))?;
+    let start = Instant::now();
+    let mut buf = [0_u8; HID_READ_BUFFER];
+    let mut count = 0_usize;
+    while let Some(remaining) = duration.checked_sub(start.elapsed()) {
+        match transport.read(&mut buf, remaining) {
+            Ok(len) => {
+                count += 1;
+                let seconds = start.elapsed().as_secs_f64();
+                print(format!("+{seconds:.3} < {}", format_hex(&buf[..len])))?;
+            }
+            Err(Error::Timeout) => {}
+            Err(err) => return Err(CliError::Failed(format!("read failed: {err}"))),
+        }
+    }
+    let plural = if count == 1 { "" } else { "s" };
+    Ok(format!("{count} report{plural}"))
+}
+
 /// Parses hex bytes such as `10 ff 00 1a` (spaces optional, any case).
 fn parse_hex_bytes(text: &str) -> Result<Vec<u8>, CliError> {
     let digits: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
@@ -269,6 +389,67 @@ fn find_interface(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args<const N: usize>(words: [&str; N]) -> Vec<String> {
+        words.map(str::to_owned).to_vec()
+    }
+
+    #[test]
+    fn listen_refuses_collections_that_carry_typing() {
+        for usage in ["0001:0006", "0001:0002", "000c:0001", "0001", "feff"] {
+            let result = parse_listen(&args(["0c45:fefe", "ff60", usage, "5"]));
+
+            assert!(matches!(result, Err(CliError::Usage(_))), "{usage}");
+        }
+    }
+
+    #[test]
+    fn listen_takes_several_vendor_collections() {
+        let listen = parse_listen(&args(["0c45:fefe", "ff60:0061", "ffff:0001", "30"])).unwrap();
+
+        assert_eq!(listen.ids, (0x0C45, 0xFEFE));
+        assert_eq!(listen.usages, [(0xFF60, Some(0x61)), (0xFFFF, Some(1))]);
+        assert_eq!(listen.duration, std::time::Duration::from_secs(30));
+    }
+
+    #[test]
+    fn listen_takes_the_first_vendor_page_and_the_longest_and_shortest_time() {
+        for seconds in ["1", "600"] {
+            let listen = parse_listen(&args(["0c45:fefe", "ff00", seconds])).unwrap();
+
+            assert_eq!(listen.usages, [(0xFF00, None)]);
+            assert_eq!(listen.duration.as_secs().to_string(), seconds);
+        }
+    }
+
+    #[test]
+    fn listen_opens_a_collection_named_twice_only_once() {
+        let all = [
+            iface(0x0c45, 0xfefe, 0xff60, "requests"),
+            iface(0x0c45, 0xfefe, 0xffff, "status"),
+        ];
+        let usages = [(0xff60, None), (0xffff, None), (0xff60, Some(1))];
+
+        let paths = listen_paths(&all, (0x0c45, 0xfefe), &usages).unwrap();
+
+        assert_eq!(paths, ["requests", "status"]);
+    }
+
+    #[test]
+    fn listen_without_a_collection_or_a_valid_time_is_a_usage_error() {
+        for words in [
+            args(["0c45:fefe", "ff60", "0"]),
+            args(["0c45:fefe", "ff60", "601"]),
+            args(["0c45:fefe", "ff60", "ffff"]),
+            args(["0c45:fefe", "30"]),
+            args(["0c45:fefe"]),
+            Vec::new(),
+        ] {
+            let result = parse_listen(&words);
+
+            assert!(matches!(result, Err(CliError::Usage(_))), "{words:?}");
+        }
+    }
 
     #[test]
     fn parse_hex_bytes_accepts_spaces_and_case() {

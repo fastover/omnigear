@@ -44,6 +44,8 @@ COMMANDS:
                     Print the declared input, output and feature report lengths
     hid send <VID:PID> <USAGE_PAGE[:USAGE]> <HEX BYTES>
                     Write one report, print the reports read for 500 ms
+    hid listen <VID:PID> <USAGE_PAGE[:USAGE]>... <SECONDS>
+                    Print the reports a device sends on its own
     hid feature <VID:PID> <USAGE_PAGE[:USAGE]> <HEX BYTES>
                     Send one HID feature report to the chosen collection
 
@@ -642,6 +644,7 @@ mod tests {
                 "hid list",
                 "hid caps",
                 "hid send",
+                "hid listen",
                 "hid feature"
             ],
             "the help's command lines changed"

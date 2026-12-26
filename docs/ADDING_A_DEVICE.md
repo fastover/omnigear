@@ -62,9 +62,10 @@ Writing settings into the memory of a device has rules of its own, see
   the usage when a usage page has several collections (a Logitech receiver
   has `ff00:0001` for short and `ff00:0002` for long reports), because only
   the chosen collection is read.
-- A throwaway script is fine when `hid send` is not enough: for example to
-  read two collections at once, to keep listening while a person plugs a
-  cable in, or to walk a whole feature list. Keep it in a scratch folder
+- `mygearpanel-cli hid listen` prints what a device sends on its own, from several
+  collections at once, for example while a person plugs a cable in.
+- A throwaway script is fine when these are not enough: for example to walk a
+  whole feature list. Keep it in a scratch folder
   outside the repository and never commit it. Only the bytes and a
   description of the method go into the capture file.
 - Wireshark with USBPcap (Windows) or `usbmon` (Linux) shows what the vendor

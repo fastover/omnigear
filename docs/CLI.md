@@ -153,8 +153,27 @@ using \\?\HID#VID_046D&PID_C54D&MI_02&Col01#...
 ```
 
 Send only requests whose effect is known: never anything that writes
-firmware or device memory (see [CONTRIBUTING.md](../CONTRIBUTING.md),
-"Firmware").
+firmware, and settings in device memory only as
+[ADDING_A_DEVICE.md](ADDING_A_DEVICE.md#settings-stored-in-the-device) says.
+
+### `mygearpanel-cli hid listen <VID:PID> <USAGE_PAGE[:USAGE]>... <SECONDS>`
+
+Prints every report a device sends on its own, as it arrives, with the seconds
+since the start. Several collections can be read at once. It sends nothing and
+stops after 1 to 600 seconds. Replies to another program that talks to the device
+are printed too, so look through the output before you share it: it can hold the
+contents of macros. A line does not name its collection, and reports of two
+collections that come at almost the same moment can be printed in either order.
+
+```text
+> mygearpanel-cli hid listen 046d:c54d ff00:0001 ff00:0002 30
+listening for 30 s
++4.102 < 10 01 41 0c a9 40 00
+1 report
+```
+
+Only collections with a vendor usage page (`ff00` and above) are read: the
+others of a keyboard or mouse carry what the user types and clicks.
 
 ### `mygearpanel-cli hid feature <VID:PID> <USAGE_PAGE[:USAGE]> <HEX BYTES>`
 
@@ -168,8 +187,8 @@ using \\?\HID#VID_1038&PID_1610&MI_01#...
 ```
 
 Send only requests whose effect is known: never anything that writes
-firmware or device memory (see [CONTRIBUTING.md](../CONTRIBUTING.md),
-"Firmware").
+firmware, and settings in device memory only as
+[ADDING_A_DEVICE.md](ADDING_A_DEVICE.md#settings-stored-in-the-device) says.
 
 ## Exit codes
 
