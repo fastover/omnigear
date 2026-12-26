@@ -38,8 +38,9 @@ in [CONTRIBUTING.md](../CONTRIBUTING.md), the layers in
 
 Two rules come before everything else: **ask the device only questions
 whose effect you know** (read requests), and **never send anything that
-writes firmware or device memory** (see "Firmware" in
-[CONTRIBUTING.md](../CONTRIBUTING.md)).
+writes firmware** (see "Firmware" in [CONTRIBUTING.md](../CONTRIBUTING.md)).
+Writing settings into the memory of a device has rules of its own, see
+"Settings stored in the device" below.
 
 ### Read requests only
 
@@ -106,8 +107,23 @@ Changing a setting on the real device is the last step, not the first.
   that no process of it is left running, apart from an updater).
 - Read the current values first and write them down. Change one value at a
   time, read it back, and **always restore the values you read first**.
-- Never set anything you cannot restore (for example anything that writes
-  device memory).
+- Never set anything you cannot restore.
+
+### Settings stored in the device
+
+Some devices keep their settings in their own memory. It wears out, and a
+mistake stays after the cable is pulled. Write there only settings that the
+vendor's own program lets the user store, and only when all of this is true:
+
+1. Two sources confirm the command and what it overwrites.
+2. Everything it overwrites was read and saved first. What the device does not let
+   anyone read is named in the protocol notes, and the user is told before the write.
+3. The owner of the device agreed to this write.
+4. The result is read back and compared.
+5. After the check the old values are restored, and compared again.
+
+A table is always written whole, never in part. A driver writes only when the
+user changes something: never on a timer, and never when nothing changed.
 
 ### Write it down
 
