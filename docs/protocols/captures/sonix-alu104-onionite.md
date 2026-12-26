@@ -1,0 +1,208 @@
+# Dark Project ALU104 Onionite: recorded traffic
+
+> For: driver authors who need real bytes. Contains: requests and replies recorded from an ALU104 Onionite.
+
+Raw bytes recorded from one real ALU104 Onionite wireless. Meaning and sources:
+[sonix.md](../sonix.md). Tests copy bytes from here as arrays, with a
+`// capture:` comment naming the entry.
+
+- Date: 2026-12-26
+- Tool: `mygearpanel-cli hid send` and `mygearpanel-cli hid listen`
+- Connection: receiver (`0C45:FEFE`, `FF60:0061`) and cable (`0C45:80CC`,
+  `FF68:0061`); status collection `FFFF:0001`
+- Firmware: not known; device info bytes 8 and 9 are `25 01`
+- Software running alongside: none that talks to the keyboard, except where noted
+- Requests sent: reads, and the writes marked as such, each restored afterwards except the color of the light, which cannot be read
+- Left out: macros, serial numbers and Bluetooth addresses were not read
+
+Reports are padded with `00` to 33 bytes on the receiver and 65 on the cable; the
+padding is left out here. The leading `00` is the report ID that Windows adds.
+The replies of blocks are shown as the contents of the whole block.
+
+## Settings, receiver
+
+Three packets, whole reports:
+
+```text
+> 00 aa 11 18 00 00 00 00 00
+< 00 55 11 18 00 00 00 00 00 00 00 00 03 02 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+> 00 aa 11 18 18 00 00 00 00
+< 00 55 11 18 18 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+> 00 aa 11 08 30 00 00 01 00
+< 00 55 11 08 30 00 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+```
+
+Write: sleep time from 3 to 5 minutes, then a read. Writing 3 again gave the first
+reading, byte for byte:
+
+```text
+> 00 aa 21 18 00 00 00 00 00 00 00 00 05 02
+< 00 55 21 18 00 00 00 00 00 00 00 00 05 02
+> 00 aa 21 18 18 00 00 00 00
+< 00 55 21 18 18 00 00 00 00
+> 00 aa 21 08 30 00 00 01 00
+< 00 55 21 08 30 00 00 01 00
+> 00 aa 11 18 00 00 00 00 00
+< 00 55 11 18 00 00 00 00 00 00 00 00 05 02
+```
+
+## Device info, receiver
+
+Contents of the block, 35 %, not charging:
+
+```text
+40 00 00 0c 45 0c cc 80 25 01 ff ff 07 00 1b 00
+02 23 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 02 23 00 00 00 00 00 00
+```
+
+## Device info, cable
+
+Contents of the block, 31 %, charging:
+
+```text
+40 00 00 0c 45 0c cc 80 25 01 ff ff 07 00 1b 00
+00 1f 01 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+```
+
+## Lighting
+
+Contents of the block while the configurator showed "Snowfall", RGB, brightness
+5, speed 3:
+
+```text
+05 fd fd fd 00 00 00 00 01 05 03 00 00 00 00 00
+```
+
+Another effect, on the receiver and on the cable:
+
+```text
+0b fd fd fd 00 00 00 00 01 05 03 00 00 00 00 00
+```
+
+## Table packets, receiver
+
+Replies to the requests of the configurator. Keys, offset `0x0108`, and the last
+packet, offset `0x01f8`:
+
+```text
+< 00 55 12 18 08 01 00 00 00 02 00 1b 00 02 00 06 00 02 00 19 00 02 00 05 00 02 00 11 00 02 00 10 00
+< 00 55 12 08 f8 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+```
+
+Key colors that were never set by the owner, offset `0x0000` (contents, first 8 bytes)
+and the whole packet at offset `0x0030`:
+
+```text
+01 00 00 ff 00 00 00 ff
+< 00 55 14 18 30 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ff 00 00 00 aa 55 00 00 00 00 00 00 00 00
+```
+
+## Keys
+
+Positions 0 (Esc), 1 (F1), 13 (volume up), 49 (A) and 51 (D):
+
+```text
+02 00 29 00
+02 00 3a 00
+03 e9 00 00
+0b 03 04 07
+0b 03 04 07
+```
+
+## Keys with Fn
+
+Positions 69 (B), 89 (Down), 90 (Up) and 106 (Del):
+
+```text
+0d 00 00 07
+0d 00 00 0e
+0d 00 00 0d
+0d 00 00 01
+```
+
+## Reports sent on their own, receiver
+
+Waking with a key after the keyboard had slept, status collection:
+
+```text
+< 05 a6 ff 01
+```
+
+Moving the switch from 2.4 GHz to the cable, and in another run to Bluetooth;
+first the status collection, then the request collection, 2 ms apart:
+
+```text
+< 05 a6 fe 02
+< 00 55 fc 04
+```
+
+Moving it back to 2.4 GHz, two reports 1.5 s apart:
+
+```text
+< 05 a6 ff 01
+< 05 a6 ff 01
+```
+
+Falling asleep three minutes after the last key, request collection. It came while
+the device info was asked for every 20 seconds; in another run, without requests,
+nothing came:
+
+```text
+< 00 55 fc 04
+```
+
+## Writing the light, receiver
+
+Brightness from 5 to 3 in the effect "Snowfall", then a read:
+
+```text
+> 00 aa 23 10 00 00 00 01 00 05 fd fd fd ff 00 00 00 01 03 03 00 00 00 aa 55
+< 00 55 23 10 00 00 00 01 00 05 fd fd fd ff 00 00 00 01 03 03 00 00 00 aa 55
+```
+
+```text
+05 fd fd fd 00 00 00 00 01 03 03 00 00 00 00 00
+```
+
+Contents of the block, written and then read, for a static red, key colors and off:
+
+```text
+> 01 ff 00 00 ff 00 00 00 00 05 03 00 00 00 aa 55
+< 01 fd fd fd 00 00 00 00 00 05 03 00 00 00 00 00
+> 80 ff 00 00 ff 00 00 00 00 05 03 00 00 00 aa 55
+< 14 fd fd fd 00 00 00 00 00 05 03 00 00 00 00 00
+> 00 ff 00 00 ff 00 00 00 00 05 03 00 00 00 aa 55
+< 15 fd fd fd 00 00 00 00 00 05 03 00 00 00 00 00
+```
+
+## Writing tables, receiver
+
+Written as whole tables and read back without a difference. The changed records:
+
+Key colors, positions 0 (Esc) green, 34 (W) red and 83 (Space) blue:
+
+```text
+00 00 ff 00
+22 ff 00 00
+53 00 00 ff
+```
+
+Keys, and in another run keys with Fn, position 102 (Pause), before and after it was
+changed to "mute":
+
+```text
+02 00 48 00
+03 e2 00 00
+```
+
+Two pairs of keys at once, set in the configurator: positions 49 (A) and 51 (D), then
+50 (S) and 66 (X):
+
+```text
+0b 03 04 07
+0b 03 04 07
+0b 03 1b 16
+0b 03 1b 16
+```

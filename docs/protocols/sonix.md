@@ -1,0 +1,236 @@
+# Sonix keyboard protocol (`AA` / `55`)
+
+> For: driver authors. Contains: the facts about the protocol of the Dark Project ALU104 Onionite keyboard, with sources, and open questions.
+
+A HID protocol of keyboards with Sonix controllers, sold under several brands.
+Requests start with `AA`, replies with `55`. These notes cover the Dark Project
+ALU104 Onionite wireless (104 keys) only. Everything marked [C] is in our
+recording of one real keyboard; [O] was seen on the same keyboard, but without bytes in
+the recording. **Single source** marks what only one source says and we have not tried.
+
+**License of the vendor's configurator.** The settings are changed on a web page,
+app.darkproject.eu [S1]. On 2026-12-26 it showed no license and no notice about
+analysis; the terms of the vendor's shop cover the shop only. Only plain facts
+were taken from it.
+
+## Device IDs
+
+| Device | Connection | Vendor ID | Product ID | Interface / usage page |
+| ------ | ---------- | --------- | ---------- | ---------------------- |
+| ALU104 Onionite | cable | `0x0C45` | `0x80CC` | requests: `0xFF68:0x0061`; status: `0xFFFF:0x0001` |
+| ALU104 Onionite | receiver | `0x0C45` | `0xFEFE` | requests: `0xFF60:0x0061`; status: `0xFFFF:0x0001` |
+| ALU104 Onionite | Bluetooth LE | `0x0C45` | `0xFEFE` | no channel for settings; the battery through the standard battery service |
+
+- **`0xFEFE` does not name the model**, the USB product name of the receiver
+  does: this one is `ALU104 Onionite WH 2.4G` [O]. The device
+  info gives the ID of the keyboard itself, `0x80CC`, on the receiver too [C].
+- Lengths in bytes as Windows counts them, with the report ID: requests 33 in and
+  out on the receiver, 65 in and out on the cable; status 4 in, no output [O].
+- The switch on the keyboard has three places: 2.4 GHz, cable, Bluetooth. A cable
+  that is plugged in while it is on a wireless place only charges [S3].
+- In the places "cable" and "Bluetooth" the receiver stays in Windows and does
+  not answer [O].
+
+## Report format
+
+The reports have no ID; Windows puts `0x00` in front. The offsets include it.
+
+| Offset | Size | Request | Reply |
+| ------ | ---- | ------- | ----- |
+| `0` | 1 | report ID `0x00` | the same |
+| `1` | 1 | `0xAA` | `0x55` |
+| `2` | 1 | command | the same |
+| `3` | 1 | number of data bytes in this packet | the same |
+| `4..5` | 2 | offset in the block, little endian | the same |
+| `6` | 1 | `0x00` | `0x00` |
+| `7` | 1 | `0x01` in the last packet of a block | the same |
+| `8` | 1 | `0x00` | `0x00` |
+| `9..` | | data; zeros in a read request | data |
+
+A packet holds 24 data bytes on the receiver and 56 on the cable. The next one is
+sent after the reply to the one before; there is no checksum [S1] [O]. The
+configurator waits 500 ms for a reply and tries three more times [S1]. A keyboard
+that sleeps does not answer, and a request does not wake it [O]. A read request
+every 20 seconds did not keep it from sleeping after its three minutes [O].
+
+Every program that has the collection open gets every reply. A reply must
+therefore be checked against the command and the offset that were asked for [O].
+
+## Commands
+
+| Block | Bytes | Read | Write |
+| ----- | ----- | ---- | ----------------- |
+| device info | 48 | `0x10` [C] | - |
+| settings | 56 | `0x11` [C] | `0x21` [C] [S1] [S2] |
+| lighting | 16 | `0x13` [C] | `0x23` [C] [S1] [S2] |
+| keys | 512 | `0x12` [C] | `0x22` [C] [S1] |
+| key colors | 512 | `0x14` [C] | `0x24` [C] [S1] [S2] |
+| keys with Fn | 512 | `0x16` [C] | `0x26` [C] [S1] |
+
+A block is always written whole [S1]. The reply to each packet of a write repeats
+its offset and its data [C]. A read right after it gives the new values, except for
+a part of the lighting block, see below [C].
+
+- Written on the receiver: all blocks [C]. On the cable: settings, lighting and key
+  colors [O].
+- The sleep time, mode, brightness and color survive switching the keyboard off [O].
+- **A write makes the light blink**, also when it changes nothing; a read does not.
+  Seen for lighting and for the keys with Fn, on the receiver [O].
+
+### Device info
+
+| Offset | Meaning | Measured |
+| ------ | ------- | -------- |
+| `4..5` | vendor ID, little endian | `0x0C45` |
+| `6..7` | product ID of the keyboard, little endian | `0x80CC` on both connections |
+| `8..9` | not known; the configurator calls it the firmware version | `25 01` |
+| `16` | place of the switch | `0` cable, `2` receiver |
+| `17` | battery in percent | `0x23` = 35 |
+| `18` | charging | `1` on the cable, `0` on the battery |
+| `33` | highest profile | `0`: no profiles in the keyboard |
+
+Source: meanings [S1], values [C]. On the receiver the bytes `40..47` repeat
+`16..23`; on the cable they are zero. The driver does not read them.
+
+### Settings
+
+| Offset | Meaning | Values |
+| ------ | ------- | ------ |
+| `3` | sleep after minutes without typing | `1..30`, `0` = never (**single source** [S1]); `3` [C], and the keyboard slept after three minutes [O]; `5` [C] |
+| `4` | debounce level | `1..5` (**single source** [S1]); `2` [C] |
+
+The other bytes are kept as they are read. The configurator hides the polling
+rate for this model [S1], so it is not offered.
+
+### Lighting
+
+`mode, R, G, B, -, -, -, -, rainbow, brightness, speed, direction, ...`
+
+**A block that was read must never be written back as it is.** It holds a wrong color,
+and for two modes a wrong number. Before a write, change what was read like this:
+
+| Offset | Read | Write |
+| ------ | ---- | ----- |
+| `0` mode | `0x15` (off), `0x14` (key colors) | `0x00`, `0x80`; every other mode as it was read [C] |
+| `1..3` color | always `FD FD FD` | the color the app has set last; see "Decisions" when there is none |
+| `4` | `00` | `FF` [C] |
+| `14..15` | `00 00` | `AA 55` [C] |
+
+- The configurator writes the same form, once for every new level of a slider [O].
+- Brightness and speed go from 1 to 5 [S1]; brightness 1 to 5 was tried [O]. Rainbow
+  is `1`, one color is `0` [S1] [C].
+- Offset 11 is the direction (**single source** [S1]); it is kept as it was read.
+- **The color is not read back.** After writing red the read still gave `FD FD FD` [C];
+  after turquoise too, although the light was turquoise [O].
+- Mode `1` is one static color [O].
+- Mode numbers seen on the keyboard while the configurator named the effect: `5`
+  is "Snowfall" [O]. The other numbers from [S1] are written here when the driver
+  uses them.
+
+### Key colors
+
+128 records of 4 bytes, `position, R, G, B`; record `n` is for key position `n`.
+`00 00 00` is dark. Shown in the lighting mode `0x80`. The whole table reads back
+as it was written, on both connections; the colors were seen on the right keys on
+the receiver [O].
+
+Before its key colors were set, the keyboard held other bytes: record 0 began with
+`01`, and bytes 62 and 63 were `AA 55` [C]. Such a table is saved and restored as it is,
+but not shown as colors: a record counts only when its first byte is its position.
+Writing a whole table over it did no harm, and position 15 (Mute) is a record like the
+others then [O].
+
+### Keys
+
+128 records of 4 bytes, one per key position; the same positions in both tables.
+
+| Record | Meaning | Source |
+| ------ | ------- | ------ |
+| `02 00 <usage> 00` | a key, by its HID usage | [C] |
+| `03 <usage, little endian> 00` | a media key, by its consumer usage | [C] |
+| `0D 00 00 <code>` | a function of the keyboard itself | [C] |
+| `0B <mode> <usage> <usage>` | two keys that cancel each other; the same record on both keys, several pairs at once | [C] |
+
+A changed key works at once, in both tables [O]. The mode of a pair says what happens
+while both keys are held: `3` the later one wins, `1` always the first, `2`
+always the second, `4` none of them (**single source** [S1]).
+
+`0D 00 00 01` is the factory reset, on Fn+Del [S1]. It stays where it was read and is
+never offered or written for another key.
+
+## Reports the keyboard sends on its own
+
+Listened to on `FF60`, `FF59` (not in the first run) and `FFFF:0001` of the
+receiver, and on `FF68` and `FFFF:0001` of the cable. The bytes are in the recording [C];
+that nothing came is [O]:
+
+| What happens | Status collection | Request collection |
+| ------------ | ----------------- | ------------------ |
+| the keyboard wakes up or comes back to the receiver | `05 A6 FF 01`, once or twice | - |
+| the switch leaves 2.4 GHz (to the cable or Bluetooth) | `05 A6 FE 02` | `00 55 FC 04` |
+| it falls asleep | - | `00 55 FC 04` in one of two runs, else - |
+| Fn+B, brightness with Fn, on the receiver or the cable | - | - |
+| a charging cable is plugged in on 2.4 GHz | - | - |
+
+Leaving 2.4 GHz came within a second of the new cable device. On the cable,
+moving the switch away removes the device.
+
+## Decisions
+
+- **One device.** The driver uses `0x0C45:0x80CC` on both connections.
+- **Only a known receiver is asked.** Without a known product name nothing is sent.
+- **`55 FC 04` means that the keyboard is gone from the receiver**, not why. With
+  `05 A6 FE 02` at the same time (2 ms apart) the switch was moved: not asleep, but on
+  another connection. Alone it means asleep. It does not come every time the keyboard
+  falls asleep, so a request without an answer counts as asleep too.
+- **A write happens once**, when the user lets go of a control, and never when nothing
+  changed, because of the blinking.
+- **The app remembers the color** it has set and shows it as unknown otherwise. While it
+  is unknown and the light has one color (rainbow `0`), nothing of the light is written
+  before the user has chosen a color: any other write would replace theirs unseen.
+- **The color is the one thing that cannot be saved before the first write.** The user is
+  told so; everything else is saved.
+- **After a lighting write** the mode is compared through the table above, and offsets
+  `1..4`, `14` and `15` are left out.
+- **Tables of keys are read again right before a write**, since the configurator may
+  have changed them.
+- **Fn shortcuts are not reported**, so the settings are read again when the
+  keyboard wakes and when its page is opened.
+
+## Never send
+
+- `AA 0F` (factory reset) and `AA 80` to `AA 86` (firmware, bootloader, serial
+  number) [S1]. "Restore defaults" must write normal settings instead.
+- The key record `0D 00 00 01` for any position that did not have it.
+- A lighting block as it was read, see "Lighting".
+- Any command that is not in the table above.
+- Anything to the Bluetooth service `FEE0`: the example of the chip's maker uses
+  this service for firmware updates [S4], and the notes on a related keyboard
+  come to the same result [S5].
+
+## Open questions
+
+- How fast may writes follow? Light writes 0.6 s apart were all answered.
+- Does a write of the settings or of the key colors blink too?
+- What does byte `18` of the device info say when the battery is full?
+- What do the settings bytes `1`, `2`, `5..55` do?
+- `Fn+B` lights the keys 1, 2 and 3 at 35 %. Is that one key for every 10 %?
+- How long may a reply take? With a request every 20 seconds, 3 of 9 replies came
+  later than 500 ms, so the wait must be longer than that of the configurator.
+- When does the receiver report that the keyboard fell asleep, and when not?
+
+## Sources
+
+- [C] our own [recording](captures/sonix-alu104-onionite.md), 2026-12-26
+- [O] observed on the same keyboard on the same day: what it showed, what did not come,
+  and the checks on the cable, whose raw packets were not kept
+- [S1] the vendor's web configurator, app.darkproject.eu, read on 2026-12-26;
+  facts only. Confirmed only where [C] or [O] is named too.
+- [S2] [ajazz-mk87](https://github.com/w32394045-dotcom/ajazz-mk87): notes and code
+  for a related keyboard; the writes are confirmed: our recording
+- [S3] the vendor's manual of the Onionite 87; the charging part is not yet
+  confirmed for the 104
+- [S4] [openwch/ch583](https://github.com/openwch/ch583), example
+  `BackupUpgrade_OTA`
+- [S5] [ak35i-v3-max-macos-control-center](https://github.com/Ike-li/ak35i-v3-max-macos-control-center),
+  `docs/STATIC_REVERSING.md`
